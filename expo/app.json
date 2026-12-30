@@ -1,13 +1,17 @@
 {
   "expo": {
-    "name": "hamrah-w-jamrah-app",
+    "name": "حمرة وجمرة",
     "slug": "pa197e7434db24ab98761d7f9b2e2dd7f",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "pa197e7434db24ab98761d7f9b2e2dd7f",
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "ios": {
       "supportsTablet": false,
       "requireFullScreen": true,
@@ -24,7 +28,8 @@
       "expo-status-bar",
       "expo-web-browser",
       "expo-image",
-      "expo-font"
+      "expo-font",
+      "expo-secure-store"
     ],
     "android": {
       "package": "app.hamrahwjamrahapp.tsrqjp"
