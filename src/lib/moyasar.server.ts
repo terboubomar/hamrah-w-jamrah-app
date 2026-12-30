@@ -10,12 +10,15 @@ export type Invoice = {
   payments?: { id: string; status: string; amount: number }[];
 };
 
-export const isTestMode = () => (process.env["MOYASAR_SECRET_KEY"] ?? "").startsWith("sk_test_");
-export const isConfigured = () => Boolean(process.env["MOYASAR_SECRET_KEY"]);
+// Takes only a secret key, without spaces or quotes pasted around it. A publishable key (pk_...) cannot take payments.
+const secretKey = () => process.env["MOYASAR_SECRET_KEY"]?.match(/\bsk_(test|live)_\w+/)?.[0];
+
+export const isTestMode = () => Boolean(secretKey()?.startsWith("sk_test_"));
+export const isConfigured = () => Boolean(secretKey());
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
-  const key = process.env["MOYASAR_SECRET_KEY"];
-  if (!key) throw new Error("MOYASAR_SECRET_KEY is not set");
+  const key = secretKey();
+  if (!key) throw new Error("MOYASAR_SECRET_KEY is missing or is not a secret key");
   const base = process.env["MOYASAR_API_URL"] ?? "https://api.moyasar.com/v1";
   const response = await fetch(`${base}${path}`, {
     method: body === undefined ? "GET" : "POST",
