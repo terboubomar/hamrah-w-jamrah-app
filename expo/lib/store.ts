@@ -15,6 +15,7 @@ export type CartLine = {
   name: string;
   choiceIds: string[];
   choiceNames: string[];
+  note?: string;
   unitPrice: number;
   quantity: number;
 };
@@ -110,26 +111,27 @@ export function useMenu(): Menu | null {
   return menu;
 }
 
-/** `choiceIds` look like "option:choice", which is what the server expects. */
-export function addToCart(item: MenuItem, choiceIds: string[], quantity: number) {
+/**
+ * `choiceIds` look like "option:choice", which is what the server expects. The same item with another note is its own line.
+ * `replacing` is the key of the line being edited, whose place the new one takes.
+ */
+export function addToCart(item: MenuItem, choiceIds: string[], quantity: number, note = "", replacing?: string) {
   const picked = item.options.flatMap((o) => o.choices.filter((c) => choiceIds.includes(`${o.id}:${c.id}`)));
-  const key = [item.id, ...[...choiceIds].sort()].join("|");
-  const found = state.cart.find((l) => l.key === key);
-  if (found) return setQuantity(key, Math.min(20, found.quantity + quantity));
-  set({
-    cart: [
-      ...state.cart,
-      {
-        key,
-        itemId: item.id,
-        name: item.name,
-        choiceIds,
-        choiceNames: picked.map((c) => c.name),
-        unitPrice: item.price + picked.reduce((sum, c) => sum + c.price, 0),
-        quantity,
-      },
-    ],
-  });
+  const key = [item.id, ...[...choiceIds].sort(), ...(note ? [note] : [])].join("|");
+  const same = state.cart.find((l) => l.key === key && l.key !== replacing);
+  const line: CartLine = {
+    key,
+    itemId: item.id,
+    name: item.name,
+    choiceIds,
+    choiceNames: picked.map((c) => c.name),
+    note: note || undefined,
+    unitPrice: item.price + picked.reduce((sum, c) => sum + c.price, 0),
+    quantity: Math.min(20, quantity + (same?.quantity ?? 0)),
+  };
+  const at = same?.key ?? replacing;
+  const cart = state.cart.some((l) => l.key === at) ? state.cart.map((l) => (l.key === at ? line : l)) : [...state.cart, line];
+  set({ cart: same && replacing ? cart.filter((l) => l.key !== replacing) : cart });
 }
 
 export function setQuantity(key: string, quantity: number) {
@@ -154,7 +156,7 @@ function keepOrders(orders: SavedOrder[]) {
 /** Remembers the order just placed, with the choices it needs to be ordered again. */
 export function addOrder(token: string) {
   if (state.orders.some((o) => o.token === token)) return;
-  const lines = state.cart.map(({ itemId, name, choiceIds, choiceNames, quantity }): SavedLine => ({ itemId, name, choiceIds, choiceNames, quantity }));
+  const lines = state.cart.map(({ itemId, name, choiceIds, choiceNames, note, quantity }): SavedLine => ({ itemId, name, choiceIds, choiceNames, note, quantity }));
   const address = state.service === "delivery" && state.address ? addressText(state.address) : undefined;
   keepOrders([{ token, placedAt: Date.now(), lines, address, seen: null }, ...state.orders]);
 }
@@ -202,7 +204,7 @@ export async function reorder(order: SavedOrder): Promise<{ added: number; missi
       missing.push(line.name);
       continue;
     }
-    addToCart(found.item, found.choiceIds, line.quantity);
+    addToCart(found.item, found.choiceIds, line.quantity, line.note);
     added++;
   }
   if (added && order.seen) set({ service: order.seen.fulfilment });

@@ -1,7 +1,7 @@
 import type { CustomerOrder, Menu, MenuItem } from "./api";
 
 /** What an order needs to be placed again. Orders from another phone have choice names only. */
-export type SavedLine = { itemId?: string; name: string; choiceIds?: string[]; choiceNames: string[]; quantity: number };
+export type SavedLine = { itemId?: string; name: string; choiceIds?: string[]; choiceNames: string[]; note?: string; quantity: number };
 export type SavedOrder = {
   token: string;
   placedAt: number;
@@ -25,7 +25,7 @@ export const isActive = ({ seen, placedAt }: SavedOrder) =>
 export const isPast = (order: SavedOrder) => order.seen !== null && order.seen.paymentStatus !== "pending" && !isActive(order);
 
 export const linesOf = (order: SavedOrder): SavedLine[] =>
-  order.lines ?? order.seen?.items.map((i) => ({ itemId: i.item_id, name: i.name, choiceNames: i.choices, quantity: i.quantity })) ?? [];
+  order.lines ?? order.seen?.items.map((i) => ({ itemId: i.item_id, name: i.name, choiceNames: i.choices, note: i.note, quantity: i.quantity })) ?? [];
 
 /** Finds a past line on today's menu. Null when the item or one of its choices is gone, or it now needs a new choice. */
 export function resolveLine(line: SavedLine, menu: Menu): { item: MenuItem; choiceIds: string[] } | null {

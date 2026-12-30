@@ -1,9 +1,11 @@
 import { randomUUID } from "expo-crypto";
+import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Field } from "@/components/field";
+import { PickupArt } from "@/components/brand/service-art";
 import { Icon } from "@/components/icon";
 import { ItemShelf } from "@/components/item-shelf";
 import { PhoneConfirmed } from "@/components/phone-confirmed";
@@ -15,7 +17,7 @@ import { type ApiError, placeOrder } from "@/lib/api";
 import { pinLink } from "@/lib/branches";
 import { sectionPicks, SIDES } from "@/lib/orders";
 import { digitsOf, validPhone } from "@/lib/phone";
-import { addOrder, addressText, cartTotal, loadMenu, sar, saveCustomer, setQuantity, signOut, useMenu, useStore } from "@/lib/store";
+import { addOrder, addressText, type CartLine, cartTotal, loadMenu, sar, saveCustomer, setQuantity, signOut, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
 export default function CartScreen() {
@@ -40,8 +42,9 @@ export default function CartScreen() {
     return (
       <Screen title="السلة">
         <View className="items-center gap-4 py-12">
+          <View className="h-44 w-44 items-center justify-center rounded-full bg-[#BE1E2D]"><PickupArt size={120} /></View>
           <Text variant="subtitle">سلتك فارغة</Text>
-          <Button onPress={() => router.dismissTo("/menu")}>تصفح القائمة</Button>
+          <Button className="min-h-[52px] self-stretch" onPress={() => router.dismissTo("/menu")}>تصفح القائمة</Button>
         </View>
       </Screen>
     );
@@ -82,7 +85,7 @@ export default function CartScreen() {
       // The driver opens the link; the cashier reads the words.
       address: delivery && address ? `${addressText(address)}\n${pinLink(address.place)}` : undefined,
       note: note.trim() || undefined,
-      items: cart.map((l) => ({ itemId: l.itemId, quantity: l.quantity, choiceIds: l.choiceIds })),
+      items: cart.map((l) => ({ itemId: l.itemId, quantity: l.quantity, choiceIds: l.choiceIds, note: l.note })),
     };
     const content = JSON.stringify(order);
     if (request.current.content !== content) request.current = { id: randomUUID(), content };
@@ -110,7 +113,8 @@ export default function CartScreen() {
               {error}
             </Text>
           ) : null}
-          <Button disabled={busy || closed || unpayable} className={busy || closed || unpayable ? "opacity-50" : ""} onPress={() => void submit()}>
+          {fee > 0 && !closed && !unpayable ? <Text variant="caption" className="text-center">{`يشمل رسوم التوصيل ${sar(fee)}`}</Text> : null}
+          <Button disabled={busy || closed || unpayable} className={`min-h-[52px] ${busy || closed || unpayable ? "opacity-50" : ""}`} onPress={() => void submit()}>
             {closed ? "الفرع لا يستقبل الطلبات الآن" : unpayable ? "الدفع غير متاح الآن" : busy ? "جارٍ إرسال الطلب" : mustSignIn ? "تسجيل الدخول وإكمال الطلب" : `الدفع  ${sar(total)}`}
           </Button>
         </View>
@@ -122,21 +126,14 @@ export default function CartScreen() {
         </View>
       ) : null}
       <View className="overflow-hidden rounded-card bg-card">
-        {cart.map((line, i) => (
-          <View key={line.key} className={`flex-row items-center gap-3 p-inset ${i ? "border-t border-border" : ""}`}>
-            <View className="flex-1">
-              <Text className="font-bold">{line.name}</Text>
-              {line.choiceNames.length ? <Text variant="caption">{line.choiceNames.join("، ")}</Text> : null}
-              <Text className="text-primary">{sar(line.unitPrice * line.quantity)}</Text>
-            </View>
-            <Quantity value={line.quantity} min={0} label={line.name} onChange={(next) => setQuantity(line.key, next)} />
-          </View>
+        {cart.map((line) => (
+          <Line key={line.key} line={line} image={menu?.items.find((i) => i.id === line.itemId)?.image_url} />
         ))}
+        <Pressable accessibilityRole="button" onPress={() => router.dismissTo("/menu")} className="min-h-[52px] flex-row items-center justify-center gap-2 active:bg-muted">
+          <Icon name="plus" size={20} color={c.primary} />
+          <Text className="font-bold text-primary">أضف أصنافًا أخرى</Text>
+        </Pressable>
       </View>
-
-      <Button variant="tinted" onPress={() => router.dismissTo("/menu")}>
-        أضف أصنافًا أخرى
-      </Button>
 
       {sides.length ? <ItemShelf title="أضف مع طلبك" picks={sides} /> : null}
 
@@ -181,19 +178,49 @@ export default function CartScreen() {
             )}
           </>
         )}
-        <Field label="ملاحظة للفرع (اختياري)" value={note} onChangeText={setNote} maxLength={300} />
+        <Field label="ملاحظة على الطلب كامل (اختياري)" value={note} onChangeText={setNote} maxLength={300} />
       </View>
 
-      <View className="gap-1">
-        {fee > 0 ? (
-          <>
-            <Row label="الأصناف" value={sar(cartTotal(cart))} />
-            <Row label="رسوم التوصيل" value={sar(fee)} />
-          </>
-        ) : null}
-        <Row label="الإجمالي" value={sar(total)} bold />
+      <View className="gap-3">
+        <Text accessibilityRole="header" variant="subtitle">
+          ملخص الطلب
+        </Text>
+        <View className="gap-2 rounded-card bg-card p-inset">
+          <Row label={`الأصناف (${cart.reduce((sum, l) => sum + l.quantity, 0)})`} value={sar(cartTotal(cart))} />
+          {delivery ? <Row label="رسوم التوصيل" value={fee > 0 ? sar(fee) : "مجانًا"} /> : null}
+          <View className="mt-1 border-t border-border pt-3">
+            <Row label="الإجمالي" value={sar(total)} bold />
+          </View>
+        </View>
       </View>
     </Screen>
+  );
+}
+
+/** One line of the cart. Its photo and words open the item again, with its choices and note, to be changed. */
+function Line({ line, image }: { line: CartLine; image?: string | null }) {
+  const router = useRouter();
+  return (
+    <View className="gap-2 border-b border-border p-inset">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`تعديل ${[line.name, ...line.choiceNames, ...(line.note ? [`ملاحظة ${line.note}`] : [])].join("، ")}`}
+        onPress={() => router.push({ pathname: "/item/[id]", params: { id: line.itemId, line: line.key } })}
+        className="flex-row gap-3 active:opacity-60"
+      >
+        {image ? <Image source={image} style={{ width: 76, height: 76, borderRadius: 14 }} contentFit="cover" transition={150} /> : null}
+        <View className="flex-1">
+          <Text className="font-bold">{line.name}</Text>
+          {line.choiceNames.length ? <Text variant="caption">{line.choiceNames.join("، ")}</Text> : null}
+          {line.note ? <Text variant="caption">{`ملاحظة: ${line.note}`}</Text> : null}
+          <Text className="mt-1 text-sm font-bold text-primary">{line.note ? "تعديل" : "تعديل أو إضافة ملاحظة"}</Text>
+        </View>
+      </Pressable>
+      <View className="flex-row items-center justify-between">
+        <Text className="text-lg font-bold">{sar(line.unitPrice * line.quantity)}</Text>
+        <Quantity value={line.quantity} min={0} label={line.name} onChange={(next) => setQuantity(line.key, next)} />
+      </View>
+    </View>
   );
 }
 

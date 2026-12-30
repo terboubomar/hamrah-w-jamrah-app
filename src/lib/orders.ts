@@ -25,6 +25,7 @@ export type OrderLine = {
   name: string;
   quantity: number;
   choices: string[];
+  note?: string;
   unit_price: number;
   total: number;
 };
@@ -65,6 +66,7 @@ export const orderInput = z
           itemId: z.uuid(),
           quantity: z.number().int().min(1).max(20),
           choiceIds: z.array(z.string().max(60)).max(30).default([]),
+          note: z.string().trim().max(140).optional(),
         }),
       )
       .min(1)
@@ -106,6 +108,7 @@ export function priceCart(cart: OrderInput["items"], menu: MenuItem[]) {
       name: item.name,
       quantity: entry.quantity,
       choices: choices.map((c) => c.name),
+      ...(entry.note ? { note: entry.note } : {}),
       unit_price: unit,
       total: unit * entry.quantity,
     };

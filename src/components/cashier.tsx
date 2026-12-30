@@ -399,6 +399,11 @@ function OrderCard({ order }: { order: Order }) {
                   {line.choices.join("، ")}
                 </span>
               )}
+              {line.note && (
+                <span className="mt-1 block rounded-md bg-muted px-2 py-1 text-base font-semibold">
+                  ملاحظة: {line.note}
+                </span>
+              )}
             </span>
           </li>
         ))}

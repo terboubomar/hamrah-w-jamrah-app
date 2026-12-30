@@ -40,6 +40,18 @@ describe("priceCart", () => {
     expect(subtotal).toBe(6000);
     expect(lines[0]).toMatchObject({ unit_price: 2000, choices: ["كبير"] });
   });
+  it("keeps the note of its own item, and leaves out an empty one", () => {
+    const [entry] = line(["size:s"]);
+    const { lines } = priceCart(
+      [
+        { ...entry, note: "بدون بصل" },
+        { ...entry, note: "" },
+      ],
+      [item],
+    );
+    expect(lines[0].note).toBe("بدون بصل");
+    expect(lines[1]).not.toHaveProperty("note");
+  });
   it.each([[[]], [["size:s", "size:l"]], [["size:x"]], [["size:s", "other:1"]]])(
     "refuses choices %j",
     (choices) => expect(() => priceCart(line(choices), [item])).toThrow(OrderError),

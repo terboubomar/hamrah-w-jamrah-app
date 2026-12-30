@@ -34,7 +34,7 @@ export type CustomerOrder = {
   paymentExpired: boolean;
   paymentUrl: string | null;
   fulfilment: "pickup" | "delivery";
-  items: { item_id?: string; name: string; quantity: number; choices: string[]; total: number }[];
+  items: { item_id?: string; name: string; quantity: number; choices: string[]; note?: string; total: number }[];
   deliveryFee: number;
   total: number;
   readyMinutes: number | null;
@@ -52,7 +52,7 @@ export type NewOrder = {
   fulfilment: "pickup" | "delivery";
   address?: string;
   note?: string;
-  items: { itemId: string; quantity: number; choiceIds: string[] }[];
+  items: { itemId: string; quantity: number; choiceIds: string[]; note?: string }[];
 };
 
 const messages: Record<string, string> = {

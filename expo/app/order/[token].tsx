@@ -222,6 +222,7 @@ export default function OrderScreen() {
               <View className="flex-1">
                 <Text>{line.name}</Text>
                 {line.choices.length ? <Text variant="caption">{line.choices.join("، ")}</Text> : null}
+                {line.note ? <Text variant="caption">{`ملاحظة: ${line.note}`}</Text> : null}
               </View>
               <Text>{sar(line.total)}</Text>
             </View>

@@ -3,22 +3,25 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 
+import { Field } from "@/components/field";
 import { Quantity } from "@/components/quantity";
 import { Screen } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import type { MenuItem, MenuOption } from "@/lib/api";
 import { success } from "@/lib/haptics";
-import { addToCart, sar, useMenu, useStore } from "@/lib/store";
+import { addToCart, type CartLine, sar, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
 export default function ItemScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `line` names the cart line being edited.
+  const { id, line } = useLocalSearchParams<{ id: string; line?: string }>();
   const c = useThemeColors();
   const menu = useMenu();
-  const { menuError } = useStore();
+  const { menuError, cart } = useStore();
+  const editing = cart.find((l) => l.key === line);
   const item = menu?.items.find((i) => i.id === id);
-  if (item) return <ItemDetails key={item.id} item={item} />;
+  if (item) return <ItemDetails key={item.id} item={item} editing={editing} />;
   return (
     <Screen title="الصنف">
       {menu || menuError ? <Text>{menu ? "هذا الصنف غير متوفر الآن." : menuError}</Text> : <ActivityIndicator color={c.primary} />}
@@ -26,10 +29,11 @@ export default function ItemScreen() {
   );
 }
 
-function ItemDetails({ item }: { item: MenuItem }) {
+function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) {
   const router = useRouter();
-  const [quantity, setQuantity] = useState(1);
-  const [picked, setPicked] = useState<string[]>([]);
+  const [quantity, setQuantity] = useState(editing?.quantity ?? 1);
+  const [picked, setPicked] = useState<string[]>(editing?.choiceIds ?? []);
+  const [note, setNote] = useState(editing?.note ?? "");
 
   const inOption = (option: MenuOption) => picked.filter((p) => option.choices.some((ch) => p === `${option.id}:${ch.id}`));
   const missing = item.options.find((o) => inOption(o).length < o.min);
@@ -63,11 +67,11 @@ function ItemDetails({ item }: { item: MenuItem }) {
             disabled={Boolean(missing)}
             onPress={() => {
               success();
-              addToCart(item, picked, quantity);
+              addToCart(item, picked, quantity, note.trim(), editing?.key);
               router.back();
             }}
           >
-            {missing ? `اختر ${missing.name}` : `أضف للسلة  ${sar((item.price + extras) * quantity)}`}
+            {missing ? `اختر ${missing.name}` : `${editing ? "حفظ التعديل" : "أضف للسلة"}  ${sar((item.price + extras) * quantity)}`}
           </Button>
         </View>
       }
@@ -113,6 +117,15 @@ function ItemDetails({ item }: { item: MenuItem }) {
           </View>
         </View>
       ))}
+      <Field
+        label="ملاحظة على الصنف (اختياري)"
+        placeholder="مثال: الصوص على جنب"
+        hint="الملاحظة لا تغيّر السعر. إن كانت لديك حساسية، فاتصل بالفرع قبل الطلب."
+        value={note}
+        onChangeText={setNote}
+        maxLength={140}
+        multiline
+      />
     </Screen>
   );
 }
