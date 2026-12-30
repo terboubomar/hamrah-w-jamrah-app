@@ -67,8 +67,8 @@ export default function MenuScreen() {
           <BackButton />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${service === "delivery" ? "توصيل" : "استلام"} من ${branch.name}، تغيير`}
-            onPress={() => router.dismissTo("/service")}
+            accessibilityLabel={service === "delivery" ? "تغيير عنوان التوصيل" : `استلام من ${branch.name}، تغيير`}
+            onPress={() => (service === "delivery" ? router.push({ pathname: "/address", params: { from: "menu" } }) : router.dismissTo("/"))}
             className="min-h-[48px] flex-1 flex-row items-center gap-3 active:opacity-60"
           >
             <Icon name={service === "delivery" ? "bicycle" : "bag.fill"} size={24} color={c.primary} />

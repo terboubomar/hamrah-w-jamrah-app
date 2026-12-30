@@ -1,25 +1,29 @@
 import { useRouter } from "expo-router";
-import { useCallback, useEffect } from "react";
-import { AppState, ScrollView, View } from "react-native";
+import { type ReactNode, useCallback, useEffect } from "react";
+import { AppState, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { BranchHeader } from "@/components/branch-actions";
+import { BranchStatus } from "@/components/branch-actions";
 import { HEADER, Opening, useOpening } from "@/components/brand/opening";
+import { DeliveryArt, PickupArt } from "@/components/brand/service-art";
 import { CartBar } from "@/components/cart-bar";
+import { Icon } from "@/components/icon";
 import { ItemShelf } from "@/components/item-shelf";
-import { ActiveOrder, ReorderButton } from "@/components/order-cards";
-import { Button } from "@/components/ui/Button";
+import { ActiveOrder, Onward, ReorderButton } from "@/components/order-cards";
 import { Text } from "@/components/ui/Text";
-import { branches, type Branch } from "@/lib/branches";
+import { impact } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { isPast, linesOf, OFFERS, sectionPicks } from "@/lib/orders";
-import { chooseBranch, loadMenu, useStore } from "@/lib/store";
+import { chooseService, loadMenu, sar, type Service, useStore } from "@/lib/store";
+import { useThemeColors } from "@/lib/theme";
 import { useOrders } from "@/lib/use-orders";
 
-export default function BranchScreen() {
+export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { menu } = useStore();
+  const c = useThemeColors();
+  const { width } = useWindowDimensions();
+  const { menu, menuError, branch, address } = useStore();
   const { orders, active } = useOrders();
   const last = active.length ? undefined : orders.find((o) => isPast(o) && o.seen?.status === "collected");
   const [opening, setOpening] = useOpening();
@@ -35,42 +39,49 @@ export default function BranchScreen() {
   }, []);
 
   const offers = sectionPicks(menu, OFFERS);
-  const closed = menu ? !menu.settings.is_open : false;
+  const delivery = menu?.settings.delivery_enabled ?? false;
+  const fee = menu?.settings.delivery_fee ?? 0;
+  const art = Math.min((width - 52) / 2 - 28, 116);
 
-  function pick(branch: Branch) {
-    chooseBranch(branch);
-    router.push("/service");
+  function order(service: Service) {
+    impact();
+    chooseService(service);
+    // The saved address is used as it is; the menu and the cart can change it.
+    router.push(service === "delivery" && !address ? "/address" : "/menu");
   }
 
   return (
     <View className="flex-1 bg-background">
       <View className="flex-1" style={{ paddingTop: insets.top + HEADER }}>
-        <ScrollView className="flex-1" contentContainerStyle={{ ...readable, padding: 20, paddingTop: 28, paddingBottom: 20, gap: 20 }}>
+        <ScrollView className="flex-1" contentContainerStyle={{ ...readable, padding: 20, paddingTop: 12, gap: 16 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`فرع ${branch.name}، عرض الفروع`}
+            onPress={() => router.push("/branches")}
+            className="min-h-[64px] flex-row items-center gap-3 rounded-card bg-card px-inset py-2 active:opacity-80"
+          >
+            <Icon name="mappin.and.ellipse" size={24} color={c.primary} />
+            <View className="flex-1">
+              <Text className="font-bold">{branch.name}</Text>
+              <BranchStatus />
+            </View>
+            <Onward color={c.mutedForeground} />
+          </Pressable>
           {active.map((order) => (
             <ActiveOrder key={order.token} order={order} />
           ))}
-          <Text accessibilityRole="header" variant="title">
-            من أي فرع تطلب؟
-          </Text>
-          {branches.map((branch) => (
-            <View key={branch.id} className="rounded-card bg-card p-5">
-              <BranchHeader
-                branch={branch}
-                status={
-                  menu ? (
-                    <View className="mt-1 flex-row items-center gap-2">
-                      <View className={`h-2.5 w-2.5 rounded-full ${closed ? "bg-muted-foreground" : "bg-[#2E8B57]"}`} />
-                      <Text className="text-sm">{closed ? "لا يستقبل الطلبات الآن" : "يستقبل الطلبات الآن"}</Text>
-                    </View>
-                  ) : null
-                }
-              >
-                <Button className="min-h-[52px]" accessibilityLabel={`${closed ? "تصفح قائمة" : "اطلب من"} فرع ${branch.name}`} onPress={() => pick(branch)}>
-                  {closed ? "تصفح القائمة" : "اطلب من هذا الفرع"}
-                </Button>
-              </BranchHeader>
-            </View>
-          ))}
+          <View className="flex-row gap-3">
+            <Tile title="استلام" detail="من الفرع" ground="bg-[#BE1E2D]" art={<PickupArt size={art} />} onPress={() => order("pickup")} />
+            <Tile
+              title="توصيل"
+              detail={!menu ? (menuError ? "تعذّر الاتصال. اضغط للمحاولة مجددًا." : "جارٍ التحميل") : !delivery ? "غير متاح حاليًا" : address ? `إلى ${address.street}` : fee > 0 ? `رسوم ${sar(fee)}` : "إلى عنوانك"}
+              ground="bg-[#3A3A3A]"
+              art={<DeliveryArt size={art} />}
+              disabled={menu ? !delivery : !menuError}
+              onPress={() => (menu ? order("delivery") : void loadMenu())}
+            />
+          </View>
+          {offers.length ? <ItemShelf title="عروضنا" picks={offers} wide /> : null}
           {last ? (
             <View className="gap-3 rounded-card bg-card p-5">
               <View className="gap-0.5">
@@ -80,11 +91,32 @@ export default function BranchScreen() {
               <ReorderButton order={last} />
             </View>
           ) : null}
-          {offers.length ? <ItemShelf title="عروضنا" picks={offers} wide /> : null}
         </ScrollView>
         <CartBar />
       </View>
       <Opening opening={opening} onDone={onOpened} />
     </View>
+  );
+}
+
+function Tile(p: { title: string; detail: string; ground: string; art: ReactNode; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${p.title}، ${p.detail}`}
+      disabled={p.disabled}
+      onPress={p.onPress}
+      className={`min-h-[206px] flex-1 justify-between rounded-hero p-4 active:opacity-90 ${p.ground}`}
+    >
+      <View>
+        <Text className="text-2xl font-bold leading-[38px] text-white">{p.title}</Text>
+        <Text className="text-sm text-white" numberOfLines={3}>
+          {p.detail}
+        </Text>
+      </View>
+      <View className="self-end" style={{ opacity: p.disabled ? 0.45 : 1 }}>
+        {p.art}
+      </View>
+    </Pressable>
   );
 }

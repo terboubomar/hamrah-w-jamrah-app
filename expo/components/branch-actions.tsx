@@ -5,17 +5,35 @@ import { Linking, Pressable, View } from "react-native";
 import { Icon } from "@/components/icon";
 import { Text } from "@/components/ui/Text";
 import { type Branch, directionsTo } from "@/lib/branches";
+import { useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
+/** Whether the branch takes orders now; nothing until the menu has answered. */
+export function BranchStatus() {
+  const { menu } = useStore();
+  if (!menu) return null;
+  const open = menu.settings.is_open;
+  return (
+    <View className="flex-row items-center gap-2">
+      <View className={`h-2.5 w-2.5 rounded-full ${open ? "bg-[#2E8B57]" : "bg-muted-foreground"}`} />
+      <Text variant="caption">{open ? "يستقبل الطلبات الآن" : "لا يستقبل الطلبات الآن"}</Text>
+    </View>
+  );
+}
+
 /** A branch as a place card: its name, then directions, a call and the hours, each one tap on an icon. */
-export function BranchHeader({ branch, status, children }: { branch: Branch; status?: ReactNode; children?: ReactNode }) {
+export function BranchHeader({ branch, status, chosen, children }: { branch: Branch; status?: ReactNode; chosen?: boolean; children?: ReactNode }) {
+  const c = useThemeColors();
   const [hours, setHours] = useState(false);
   return (
     <View className="gap-4">
-      <View>
-        <Text className="text-xl font-bold">{branch.name}</Text>
-        <Text variant="caption">{branch.address}</Text>
-        {status}
+      <View className="flex-row gap-3">
+        <View className="flex-1">
+          <Text className="text-xl font-bold">{branch.name}</Text>
+          <Text variant="caption">{branch.address}</Text>
+          {status}
+        </View>
+        {chosen ? <Icon name="checkmark.circle.fill" size={24} color={c.primary} /> : null}
       </View>
       <View className="flex-row">
         <Action icon="arrow.triangle.turn.up.right.diamond.fill" label="الاتجاهات" main onPress={() => void Linking.openURL(directionsTo(branch))} />

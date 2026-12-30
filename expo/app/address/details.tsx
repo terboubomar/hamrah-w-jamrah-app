@@ -33,6 +33,7 @@ export default function AddressDetailsScreen() {
     saveAddress({ place, street: street.trim(), building: building.trim(), unit: unit.trim(), landmark: landmark.trim() });
     if (from === "account") router.dismissTo("/account");
     else if (from === "cart") router.dismissTo("/cart");
+    else if (from === "menu") router.dismissTo("/menu");
     else router.push("/menu");
   }
 

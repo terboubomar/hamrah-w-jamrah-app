@@ -148,7 +148,7 @@ export default function CartScreen() {
             <Text className="font-bold">{delivery ? "توصيل إلى عنوانك" : "استلام من الفرع"}</Text>
             <Text variant="caption">{delivery ? (address ? addressText(address) : "أضف عنوان التوصيل") : `${branch.name}، ${branch.address}`}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={delivery ? "تغيير عنوان التوصيل" : "تغيير طريقة الاستلام"} onPress={() => (delivery ? router.push({ pathname: "/address", params: { from: "cart" } }) : router.dismissTo("/service"))} className="min-h-[44px] justify-center px-2 active:opacity-50">
+          <Pressable accessibilityRole="button" accessibilityLabel={delivery ? "تغيير عنوان التوصيل" : "تغيير طريقة الاستلام"} onPress={() => (delivery ? router.push({ pathname: "/address", params: { from: "cart" } }) : router.dismissTo("/"))} className="min-h-[44px] justify-center px-2 active:opacity-50">
             <Text className="font-bold text-primary">تغيير</Text>
           </Pressable>
         </View>
