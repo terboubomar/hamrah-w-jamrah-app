@@ -107,6 +107,17 @@ export function priceCart(cart: OrderInput["items"], menu: MenuItem[]) {
   return { lines, subtotal: lines.reduce((sum, l) => sum + l.total, 0) };
 }
 
+/** Calories are kept as the last line of the description until menu_items has a column for them. */
+export function splitCalories(item: MenuItem): MenuItem & { calories: number | null } {
+  const found = /\n(\d+) سعرة حرارية$/.exec(item.description ?? "");
+  if (!found) return { ...item, calories: null };
+  return {
+    ...item,
+    description: item.description!.slice(0, found.index),
+    calories: Number(found[1]),
+  };
+}
+
 /** Which states an order may come from for each cashier action. */
 export const allowedFrom: Record<Exclude<OrderStatus, "new">, OrderStatus[]> = {
   accepted: ["new"],

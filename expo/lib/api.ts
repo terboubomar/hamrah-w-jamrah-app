@@ -14,6 +14,7 @@ export type MenuItem = {
   description: string | null;
   price: number;
   image_url: string | null;
+  calories?: number | null;
   options: MenuOption[];
 };
 export type Menu = {

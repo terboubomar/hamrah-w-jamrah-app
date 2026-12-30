@@ -76,7 +76,10 @@ function ItemDetails({ item }: { item: MenuItem }) {
       <View className="gap-1">
         <Text className="text-3xl font-bold leading-[44px]">{item.name}</Text>
         {item.description ? <Text className="text-muted-foreground">{item.description}</Text> : null}
-        <Text className="text-lg font-bold text-primary">{sar(item.price)}</Text>
+        <View className="flex-row items-baseline gap-4">
+          <Text className="text-lg font-bold text-primary">{sar(item.price)}</Text>
+          {item.calories ? <Text className="text-muted-foreground">{`${item.calories} سعرة حرارية`}</Text> : null}
+        </View>
       </View>
       {item.options.map((option) => (
         <View key={option.id} className="gap-3">

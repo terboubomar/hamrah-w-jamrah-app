@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { getMenu, type Menu, type MenuItem } from "./api";
-import { branches, type Branch } from "./branches";
+import { branches, type Branch, type Place } from "./branches";
 
 // One small store for the menu, the cart and the last order.
 
@@ -16,7 +16,9 @@ export type CartLine = {
   quantity: number;
 };
 export type Service = "pickup" | "delivery";
+export type Address = { details: string; place: Place | null };
 type State = {
+  address: Address | null;
   branch: Branch;
   service: Service;
   menu: Menu | null;
@@ -28,8 +30,9 @@ type State = {
 
 const LAST_ORDER = "hamrah.last-order";
 const CUSTOMER = "hamrah.customer";
+const ADDRESS = "hamrah.address";
 
-let state: State = { branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], lastOrder: null, customer: { name: "", phone: "" } };
+let state: State = { address: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], lastOrder: null, customer: { name: "", phone: "" } };
 const listeners = new Set<() => void>();
 function set(next: Partial<State>) {
   state = { ...state, ...next };
@@ -59,8 +62,12 @@ export async function loadMenu() {
 }
 
 export async function loadSaved() {
-  const [order, customer] = await Promise.all([AsyncStorage.getItem(LAST_ORDER), AsyncStorage.getItem(CUSTOMER)]);
-  set({ lastOrder: order, ...(customer ? { customer: JSON.parse(customer) as State["customer"] } : {}) });
+  const [order, customer, address] = await Promise.all([LAST_ORDER, CUSTOMER, ADDRESS].map((key) => AsyncStorage.getItem(key)));
+  set({
+    lastOrder: order,
+    ...(customer ? { customer: JSON.parse(customer) as State["customer"] } : {}),
+    ...(address ? { address: JSON.parse(address) as Address } : {}),
+  });
 }
 
 /** Loads the menu when a screen opens without it, such as from a deep link. */
@@ -112,6 +119,11 @@ export function saveOrder(token: string | null) {
 export function saveCustomer(customer: State["customer"]) {
   set({ customer });
   void AsyncStorage.setItem(CUSTOMER, JSON.stringify(customer));
+}
+
+export function saveAddress(address: Address) {
+  set({ address });
+  void AsyncStorage.setItem(ADDRESS, JSON.stringify(address));
 }
 
 export const cartTotal = (cart: CartLine[]) => cart.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);

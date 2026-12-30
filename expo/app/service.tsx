@@ -8,14 +8,14 @@ import { BackButton } from "@/components/screen";
 import { Text } from "@/components/ui/Text";
 import { impact } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
-import { chooseService, sar, type Service, useMenu, useStore } from "@/lib/store";
+import { chooseService, loadMenu, sar, type Service, useMenu, useStore } from "@/lib/store";
 
 export default function ServiceScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const menu = useMenu();
-  const { branch } = useStore();
+  const { branch, menuError } = useStore();
   const delivery = menu?.settings.delivery_enabled ?? false;
   const fee = menu?.settings.delivery_fee ?? 0;
   const art = Math.min(width * 0.42, height * 0.24, 220);
@@ -23,7 +23,7 @@ export default function ServiceScreen() {
   function pick(service: Service) {
     impact();
     chooseService(service);
-    router.push("/menu");
+    router.push(service === "delivery" ? "/address" : "/menu");
   }
 
   return (
@@ -38,11 +38,11 @@ export default function ServiceScreen() {
         <Panel title="استلام" detail={`من ${branch.name}`} ground="bg-[#BE1E2D]" art={<PickupArt size={art} />} onPress={() => pick("pickup")} />
         <Panel
           title="توصيل"
-          detail={!menu ? "" : !delivery ? "غير متاح حاليًا" : fee > 0 ? `رسوم التوصيل ${sar(fee)}` : "إلى عنوانك"}
+          detail={!menu ? (menuError ? "تعذّر الاتصال. اضغط للمحاولة مجددًا." : "جارٍ التحميل") : !delivery ? "غير متاح حاليًا" : fee > 0 ? `رسوم التوصيل ${sar(fee)}` : "إلى عنوانك"}
           ground="bg-[#3A3A3A]"
           art={<DeliveryArt size={art} />}
-          disabled={!delivery}
-          onPress={() => pick("delivery")}
+          disabled={menu ? !delivery : !menuError}
+          onPress={() => (menu ? pick("delivery") : void loadMenu())}
         />
       </ScrollView>
     </View>

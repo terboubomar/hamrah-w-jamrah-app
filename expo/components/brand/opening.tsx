@@ -5,7 +5,6 @@ import Animated, {
   cancelAnimation,
   Easing,
   interpolate,
-  type SharedValue,
   useAnimatedStyle,
   useFrameCallback,
   useSharedValue,
@@ -18,6 +17,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { Grill, GRILL_RATIO } from "@/components/brand/grill";
 import { Logo, LOGO_RATIO } from "@/components/brand/logo";
 import { useReduceMotion } from "@/lib/motion";
+import { useThemeColors } from "@/lib/theme";
 
 const ARRIVE = Easing.bezier(0.16, 1, 0.3, 1);
 const SETTLE = Easing.bezier(0.65, 0, 0.2, 1);
@@ -26,19 +26,22 @@ const HOLD_UNTIL = 1900;
 const FAST = 9;
 const SLOW = 0.55;
 
-const LOGO_SETTLED = 122;
+const LOGO_SETTLED = 84;
+const BODY = 108;
+export const HEADER = BODY;
 
 // The opening belongs to launching the app, not to coming back to its first screen.
 let opened = false;
 export const useOpening = () => useState(!opened);
 
 /**
- * The top of the first screen. At launch it fills it: the skewer sweeps in from the right, lights the charcoal as it
- * passes and leaves the logo in its wake. Then the scene draws up, still turning, and the branches rise under it.
+ * A curtain over the first screen. At launch it covers it: the skewer sweeps in from the right, lights the charcoal as
+ * it passes and leaves the logo in its wake. Then the scene draws up into the header, still turning, over the map.
  */
-export function Opening({ opening, onDone, scrollY }: { opening: boolean; onDone: () => void; scrollY: SharedValue<number> }) {
+export function Opening({ opening, onDone }: { opening: boolean; onDone: () => void }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const c = useThemeColors();
   const still = useReduceMotion();
   const animate = opening && !still;
 
@@ -54,11 +57,11 @@ export function Opening({ opening, onDone, scrollY }: { opening: boolean; onDone
   const grillHeight = grillWidth * GRILL_RATIO;
   const logoWidth = Math.min(width * 0.62, 320);
   const logoHeight = logoWidth * LOGO_RATIO;
-  const grillScale = Math.min(width * 0.94, 440) / grillWidth;
+  const column = Math.min(width, 640);
+  const grillScale = Math.min(width * 0.6, 280) / grillWidth;
   const logoScale = LOGO_SETTLED / logoWidth;
-  const logoTop = insets.top + 14;
-  const grillTop = logoTop + LOGO_SETTLED * LOGO_RATIO - 2;
-  const settledHeight = grillTop + grillHeight * grillScale;
+  const middle = insets.top + BODY / 2;
+  const settledHeight = insets.top + BODY;
 
   const finish = useCallback(() => {
     opened = true;
@@ -96,7 +99,6 @@ export function Opening({ opening, onDone, scrollY }: { opening: boolean; onDone
   }, [opening, still, arrive, heat, settle, speed, finish, settleNow]);
 
   const frame = useFrameCallback(({ timeSincePreviousFrame }) => {
-    if (scrollY.value > settledHeight) return;
     waited.value += Math.min(timeSincePreviousFrame ?? 16, 64);
     // Once settled the turn is slow: 30 redraws a second look the same and spare the battery.
     if (settle.value === 1 && waited.value < 32) return;
@@ -118,14 +120,15 @@ export function Opening({ opening, onDone, scrollY }: { opening: boolean; onDone
   const box = useAnimatedStyle(() => ({ height: interpolate(settle.value, [0, 1], [height, settledHeight]) }));
   const grillStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: (1 - arrive.value) * (width / 2 + grillWidth / 2) },
-      { translateY: interpolate(settle.value, [0, 1], [height * 0.68, grillTop + (grillHeight * grillScale) / 2]) - grillHeight / 2 },
+      { translateX: (1 - arrive.value) * (width / 2 + grillWidth / 2) - settle.value * (column / 2 - grillWidth * grillScale * 0.36) },
+      { translateY: interpolate(settle.value, [0, 1], [height * 0.68, middle]) - grillHeight / 2 },
       { scale: interpolate(settle.value, [0, 1], [1, grillScale]) },
     ],
   }));
   const logoStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateY: interpolate(settle.value, [0, 1], [height * 0.31, logoTop + (LOGO_SETTLED * LOGO_RATIO) / 2]) - logoHeight / 2 },
+      { translateY: interpolate(settle.value, [0, 1], [height * 0.31, middle]) - logoHeight / 2 },
+      { translateX: settle.value * (column / 2 - 20 - LOGO_SETTLED / 2) },
       { scale: interpolate(settle.value, [0, 1], [1, logoScale]) },
     ],
   }));
@@ -134,7 +137,7 @@ export function Opening({ opening, onDone, scrollY }: { opening: boolean; onDone
   const unwipe = useAnimatedStyle(() => ({ transform: [{ translateX: -(1 - Math.min(1, arrive.value * 1.04)) * logoWidth }] }));
 
   return (
-    <Animated.View style={[styles.box, box]}>
+    <Animated.View style={[styles.box, { backgroundColor: c.background }, box]}>
       <View style={styles.layer} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         <Animated.View style={[{ width: grillWidth, height: grillHeight }, grillStyle]}>
           <Grill width={grillWidth} turn={turn} heat={heat} />
@@ -162,7 +165,7 @@ export function Opening({ opening, onDone, scrollY }: { opening: boolean; onDone
 }
 
 const styles = StyleSheet.create({
-  box: { overflow: "hidden" },
+  box: { position: "absolute", top: 0, left: 0, right: 0, overflow: "hidden" },
   layer: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, alignItems: "center" },
   clip: { overflow: "hidden" },
 });

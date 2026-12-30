@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { settledPayment, type Invoice } from "./moyasar.server";
-import { OrderError, normalizePhone, orderInput, priceCart, type MenuItem } from "./orders";
+import {
+  OrderError,
+  normalizePhone,
+  orderInput,
+  priceCart,
+  splitCalories,
+  type MenuItem,
+} from "./orders";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const item: MenuItem = {
@@ -75,5 +82,17 @@ describe("settledPayment", () => {
     expect(settledPayment(paid, 2500)).toBeNull();
     expect(settledPayment({ ...paid, currency: "USD" }, 2000)).toBeNull();
     expect(settledPayment({ ...paid, status: "initiated" }, 2000)).toBeNull();
+  });
+});
+
+describe("splitCalories", () => {
+  it("takes the last line off the description", () => {
+    const split = splitCalories({ ...item, description: "وصف\n270 سعرة حرارية" });
+    expect(split).toMatchObject({ description: "وصف", calories: 270 });
+    expect(splitCalories({ ...item, description: "وصف" })).toMatchObject({
+      description: "وصف",
+      calories: null,
+    });
+    expect(splitCalories(item).calories).toBeNull();
   });
 });

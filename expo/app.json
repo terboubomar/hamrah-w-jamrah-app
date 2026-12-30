@@ -32,6 +32,12 @@
       "expo-font",
       "expo-secure-store",
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "نستخدم موقعك لتوصيل طلبك إلى مكانك."
+        }
+      ],
+      [
         "expo-localization",
         {
           "supportsRTL": true,

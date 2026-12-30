@@ -1,32 +1,30 @@
 import type { SFSymbol } from "expo-symbols";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 
 import { Icon } from "@/components/icon";
 import { Text } from "@/components/ui/Text";
-import type { Branch } from "@/lib/branches";
+import { type Branch, directionsTo } from "@/lib/branches";
 import { useThemeColors } from "@/lib/theme";
 
-/** A branch's name with its hours, phone and location beside it, each one tap on an icon. */
-export function BranchHeader({ branch, children }: { branch: Branch; children?: React.ReactNode }) {
+/** A branch as a place card: its name, then directions, a call and the hours, each one tap on an icon. */
+export function BranchHeader({ branch, status, children }: { branch: Branch; status?: ReactNode; children?: ReactNode }) {
   const [hours, setHours] = useState(false);
   return (
-    <View className="gap-3">
-      <View className="flex-row items-start gap-3">
-        <View className="flex-1">
-          <Text className="text-lg font-bold">{branch.name}</Text>
-          <Text variant="caption">{branch.address}</Text>
-        </View>
-        <View className="flex-row gap-2">
-          <Action icon="clock" label="أوقات العمل" on={hours} onPress={() => setHours(!hours)} />
-          <Action icon="phone.fill" label={`اتصل بالفرع ${branch.phone}`} onPress={() => void Linking.openURL(`tel:${branch.phone}`)} />
-          <Action icon="mappin.and.ellipse" label="افتح الموقع في الخريطة" onPress={() => void Linking.openURL(branch.map)} />
-        </View>
+    <View className="gap-4">
+      <View>
+        <Text className="text-xl font-bold">{branch.name}</Text>
+        <Text variant="caption">{branch.address}</Text>
+        {status}
+      </View>
+      <View className="flex-row">
+        <Action icon="arrow.triangle.turn.up.right.diamond.fill" label="الاتجاهات" main onPress={() => void Linking.openURL(directionsTo(branch))} />
+        <Action icon="phone.fill" label="اتصال" hint={branch.phone} onPress={() => void Linking.openURL(`tel:${branch.phone}`)} />
+        <Action icon="clock" label="أوقات العمل" on={hours} onPress={() => setHours(!hours)} />
       </View>
       {hours ? (
-        <View accessibilityLiveRegion="polite" className="flex-row justify-between rounded-control bg-muted px-4 py-3">
-          <Text>أوقات العمل</Text>
-          <Text className="font-bold">{branch.hours}</Text>
+        <View accessibilityLiveRegion="polite" className="rounded-control bg-muted px-4 py-3">
+          <Text className="text-center font-bold">{branch.hours}</Text>
         </View>
       ) : null}
       {children}
@@ -34,17 +32,21 @@ export function BranchHeader({ branch, children }: { branch: Branch; children?: 
   );
 }
 
-function Action({ icon, label, on, onPress }: { icon: SFSymbol; label: string; on?: boolean; onPress: () => void }) {
+function Action(p: { icon: SFSymbol; label: string; hint?: string; main?: boolean; on?: boolean; onPress: () => void }) {
   const c = useThemeColors();
+  const filled = p.main || p.on;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
-      aria-expanded={on}
-      onPress={onPress}
-      className={`h-11 w-11 items-center justify-center rounded-full active:opacity-60 ${on ? "bg-primary" : "bg-muted"}`}
+      accessibilityLabel={p.hint ? `${p.label} ${p.hint}` : p.label}
+      aria-expanded={p.on}
+      onPress={p.onPress}
+      className="flex-1 items-center gap-1 active:opacity-60"
     >
-      <Icon name={icon} size={21} color={on ? c.primaryForeground : c.primary} />
+      <View className={`h-12 w-12 items-center justify-center rounded-full ${filled ? "bg-primary" : "bg-muted"}`}>
+        <Icon name={p.icon} size={22} color={filled ? c.primaryForeground : c.primary} />
+      </View>
+      <Text className="text-sm font-semibold">{p.label}</Text>
     </Pressable>
   );
 }

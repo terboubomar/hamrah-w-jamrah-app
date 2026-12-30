@@ -109,6 +109,7 @@ const material: Partial<Record<string, AndroidSymbol>> = {
   "mappin.and.ellipse": "location_on",
   map: "map",
   "location": "near_me",
+  "arrow.triangle.turn.up.right.diamond": "directions",
   globe: "public",
   airplane: "flight",
   car: "directions_car",

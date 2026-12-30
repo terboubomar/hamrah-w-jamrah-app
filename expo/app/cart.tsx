@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Text } from "@/components/ui/Text";
 import { placeOrder } from "@/lib/api";
+import { pinLink } from "@/lib/branches";
 import { cartTotal, loadMenu, sar, saveCustomer, saveOrder, setQuantity, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
@@ -21,11 +22,10 @@ export default function CartScreen() {
   const router = useRouter();
   const menu = useMenu();
   const c = useThemeColors();
-  const { cart, customer, branch, service } = useStore();
+  const { cart, customer, branch, service, address } = useStore();
   const [name, setName] = useState(customer.name);
   const [phone, setPhone] = useState(customer.phone);
   const [note, setNote] = useState("");
-  const [address, setAddress] = useState("");
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,20 +48,21 @@ export default function CartScreen() {
   const total = cartTotal(cart) + fee;
   const nameError = name.trim() ? null : "اكتب اسمك.";
   const phoneError = validPhone(phone) ? null : "اكتب رقم جوال سعودي يبدأ بـ 05.";
-  const addressError = delivery && address.trim().length < 5 ? "اكتب عنوان التوصيل." : null;
   const closed = menu ? !menu.settings.is_open : false;
   const unpayable = menu ? !menu.paymentReady : false;
 
   async function submit() {
     setShowErrors(true);
     setError(null);
-    if (nameError || phoneError || addressError || busy) return;
+    if (nameError || phoneError || busy) return;
+    if (delivery && !address) return router.push("/address");
     setBusy(true);
     const order = {
       name: name.trim(),
       phone,
       fulfilment: delivery ? ("delivery" as const) : ("pickup" as const),
-      address: delivery ? address.trim() : undefined,
+      // The driver opens the link; the cashier reads the words.
+      address: delivery && address ? [address.details, address.place && pinLink(address.place)].filter(Boolean).join("\n") : undefined,
       note: note.trim() || undefined,
       items: cart.map((l) => ({ itemId: l.itemId, quantity: l.quantity, choiceIds: l.choiceIds })),
     };
@@ -119,13 +120,12 @@ export default function CartScreen() {
           <Icon name={delivery ? "bicycle" : "bag.fill"} size={24} color={c.primary} />
           <View className="flex-1">
             <Text className="font-bold">{delivery ? "توصيل إلى عنوانك" : "استلام من الفرع"}</Text>
-            <Text variant="caption">{delivery ? `من ${branch.name}` : `${branch.name}، ${branch.address}`}</Text>
+            <Text variant="caption">{delivery ? (address?.details ?? "أضف عنوان التوصيل") : `${branch.name}، ${branch.address}`}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="تغيير طريقة الاستلام" onPress={() => router.dismissTo("/service")} className="min-h-[44px] justify-center px-2 active:opacity-50">
+          <Pressable accessibilityRole="button" accessibilityLabel={delivery ? "تغيير عنوان التوصيل" : "تغيير طريقة الاستلام"} onPress={() => router.dismissTo(delivery ? "/address" : "/service")} className="min-h-[44px] justify-center px-2 active:opacity-50">
             <Text className="font-bold text-primary">تغيير</Text>
           </Pressable>
         </View>
-        {delivery ? <Field label="عنوان التوصيل" value={address} onChangeText={setAddress} maxLength={300} error={showErrors ? addressError : null} /> : null}
       </View>
 
       <View className="gap-4">

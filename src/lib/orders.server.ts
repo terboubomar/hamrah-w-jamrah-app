@@ -14,6 +14,7 @@ import {
   OrderError,
   allowedFrom,
   priceCart,
+  splitCalories,
   type MenuItem,
   type OrderInput,
   type OrderLine,
@@ -70,7 +71,7 @@ export async function loadMenu() {
   return {
     settings: must(settings) as Settings,
     categories: shown,
-    items: (must(items) as MenuItem[]).filter((i) => ids.has(i.category_id)),
+    items: (must(items) as MenuItem[]).filter((i) => ids.has(i.category_id)).map(splitCalories),
     paymentReady: isConfigured(),
     testMode: isTestMode(),
   };

@@ -401,7 +401,7 @@ function OrderCard({ order }: { order: Order }) {
         </span>
         <span className="ms-auto font-bold tabular-nums">{formatSar(order.total)} ر.س مدفوع</span>
       </div>
-      {order.delivery_address && <p>{order.delivery_address}</p>}
+      {order.delivery_address && <Address text={order.delivery_address} />}
 
       {order.status === "new" && (
         <div className="space-y-2">
@@ -479,5 +479,20 @@ function OrderCard({ order }: { order: Order }) {
         </AlertDialogContent>
       </AlertDialog>
     </li>
+  );
+}
+
+/** The words of the address, then a link to the pin when the customer shared their location. */
+function Address({ text }: { text: string }) {
+  const [words, pin] = text.split(/\n(?=https:\/\/maps\.google\.com\/\?q=[-\d.,]+$)/);
+  return (
+    <p>
+      {words}{" "}
+      {pin && (
+        <a href={pin} target="_blank" rel="noreferrer" className="font-bold text-primary underline">
+          الموقع على الخريطة
+        </a>
+      )}
+    </p>
   );
 }

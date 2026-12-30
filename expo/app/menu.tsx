@@ -22,7 +22,7 @@ export default function MenuScreen() {
   const c = useThemeColors();
   const still = useReduceMotion();
   const menu = useMenu();
-  const { menuError, cart, branch, service } = useStore();
+  const { menuError, cart, branch, service, address } = useStore();
   const [refreshing, setRefreshing] = useState(false);
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -70,7 +70,7 @@ export default function MenuScreen() {
             <View className="flex-1">
               <Text className="font-bold">{service === "delivery" ? "توصيل" : "استلام من الفرع"}</Text>
               <Text variant="caption" numberOfLines={1}>
-                {branch.name}
+                {service === "delivery" && address ? address.details : branch.name}
               </Text>
             </View>
             <Text className="px-3 font-bold text-primary">تغيير</Text>
@@ -212,7 +212,10 @@ function ItemCard({ item, inCart }: { item: MenuItem; inCart: number }) {
               {item.description}
             </Text>
           ) : null}
-          <Text className="mt-1 font-bold text-primary">{sar(item.price)}</Text>
+          <View className="mt-1 flex-row items-baseline gap-3">
+            <Text className="font-bold text-primary">{sar(item.price)}</Text>
+            {item.calories ? <Text variant="caption">{`${item.calories} سعرة`}</Text> : null}
+          </View>
         </View>
         {item.image_url ? <Image source={item.image_url} style={{ width: 128, minHeight: 128 }} contentFit="cover" transition={150} /> : null}
       </Pressable>
@@ -225,7 +228,7 @@ function ItemCard({ item, inCart }: { item: MenuItem; inCart: number }) {
             impact();
             addToCart(item, [], 1);
           }}
-          className={`h-11 w-11 items-center justify-center rounded-full active:opacity-70 ${inCart ? "bg-primary" : item.image_url ? "bg-card" : "bg-muted"}`}
+          className={`h-11 w-11 items-center justify-center rounded-full active:opacity-70 ${inCart ? "bg-primary" : "bg-muted"}`}
         >
           {inCart ? <Text className="font-bold text-primary-foreground">{inCart}</Text> : <Icon name="plus" size={24} color={c.primary} />}
         </Pressable>
