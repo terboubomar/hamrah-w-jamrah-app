@@ -1,6 +1,6 @@
 // The app talks only to the website's /api/public routes. It holds no keys and never touches the database.
 const PROJECT = "a197e743-4db2-4ab9-8761-d7f9b2e2dd7f";
-const BASE =
+export const BASE =
   process.env.EXPO_PUBLIC_API_URL ??
   // Lovable's always-on address for the latest synced code. The published address (without "-dev") answers 404 until
   // the website is published: switch to it before the store release.

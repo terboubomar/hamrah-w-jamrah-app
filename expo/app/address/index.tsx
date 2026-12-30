@@ -4,13 +4,14 @@ import { ActivityIndicator, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon } from "@/components/icon";
-import { PinMap, type PinMapHandle } from "@/components/map/pin-map";
+import { PinMap } from "@/components/map/pin-map";
 import { BackButton, BottomBar } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { distanceKm, type Place } from "@/lib/branches";
 import { impact } from "@/lib/haptics";
 import { locate } from "@/lib/locate";
+import type { PinMapHandle } from "@/lib/pin-map";
 import { choosePlace, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
@@ -20,11 +21,12 @@ export default function PinScreen() {
   const insets = useSafeAreaInsets();
   const c = useThemeColors();
   const { address, branch, place: chosen } = useStore();
-  const [start] = useState<Place>(chosen ?? address?.place ?? branch);
-  const [place, setPlace] = useState(start);
+  const [place, setPlace] = useState<Place>(chosen ?? address?.place ?? branch);
   // Until the pin has moved it only shows the branch, which is nobody's home.
   const [moved, setMoved] = useState(Boolean(chosen ?? address));
   const [finding, setFinding] = useState(false);
+  const [noMap, setNoMap] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const map = useRef<PinMapHandle>(null);
   const touched = useRef(false);
@@ -35,6 +37,8 @@ export default function PinScreen() {
     setMoved(true);
     setError(null);
   }, []);
+
+  const onMapError = useCallback(() => setNoMap(true), []);
 
   const find = useCallback(async (asked: boolean) => {
     setError(null);
@@ -63,7 +67,23 @@ export default function PinScreen() {
         </Text>
       </View>
       <View className="flex-1">
-        <PinMap ref={map} start={start} onPlace={onPlace} />
+        <PinMap key={attempt} ref={map} start={place} onPlace={onPlace} onError={onMapError} />
+        {noMap ? (
+          <View className="absolute inset-0 items-center justify-center gap-4 bg-background p-6">
+            <Text accessibilityRole="alert" className="text-center">
+              تعذّر عرض الخريطة. حاول مجددًا أو استخدم موقعك الحالي.
+            </Text>
+            <Button
+              variant="tinted"
+              onPress={() => {
+                setNoMap(false);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              إعادة المحاولة
+            </Button>
+          </View>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="استخدم موقعي الحالي"
