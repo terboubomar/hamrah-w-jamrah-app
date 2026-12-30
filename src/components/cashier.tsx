@@ -86,17 +86,30 @@ function Message({ title, children }: { title: string; children?: ReactNode }) {
 function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [notice, setNotice] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const email = String(form.get("email"));
+    const password = String(form.get("password"));
     setBusy(true);
     setError("");
+    setNotice("");
     void enableSound();
-    const { error: failed } = await supabase.auth.signInWithPassword({
-      email: String(form.get("email")),
-      password: String(form.get("password")),
-    });
-    if (failed) setError("البريد أو كلمة المرور غير صحيحة.");
+    if (creating) {
+      // A new account is not staff: someone must add it to the staff table before it sees orders.
+      const { data, error: failed } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: window.location.origin },
+      });
+      if (failed) setError("تعذّر إنشاء الحساب. تحقق من البريد واستخدم كلمة مرور أقوى.");
+      else if (!data.session) setNotice("أرسلنا رابط التأكيد إلى بريدك. افتحه ثم سجّل الدخول.");
+    } else {
+      const { error: failed } = await supabase.auth.signInWithPassword({ email, password });
+      if (failed) setError("البريد أو كلمة المرور غير صحيحة.");
+    }
     setBusy(false);
   }
   return (
@@ -106,7 +119,7 @@ function SignIn() {
           <h1>
             <img src={logo} alt="حمرة وجمرة" width={132} height={146} className="mb-4" />
           </h1>
-          <p className="text-muted-foreground">دخول الكاشير</p>
+          <p className="text-muted-foreground">{creating ? "حساب كاشير جديد" : "دخول الكاشير"}</p>
         </div>
         <div className="space-y-2">
           <Label htmlFor="email">البريد الإلكتروني</Label>
@@ -127,7 +140,8 @@ function SignIn() {
             name="password"
             type="password"
             dir="ltr"
-            autoComplete="current-password"
+            autoComplete={creating ? "new-password" : "current-password"}
+            minLength={creating ? 8 : undefined}
             required
             className="h-11"
           />
@@ -137,8 +151,25 @@ function SignIn() {
             {error}
           </p>
         )}
+        {notice && (
+          <p role="status" className="text-sm font-semibold">
+            {notice}
+          </p>
+        )}
         <Button type="submit" disabled={busy} className="h-12 w-full text-base">
-          {busy ? "جارٍ الدخول" : "دخول"}
+          {busy ? "لحظة" : creating ? "إنشاء حساب" : "دخول"}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-11 w-full"
+          onClick={() => {
+            setCreating(!creating);
+            setError("");
+            setNotice("");
+          }}
+        >
+          {creating ? "لديّ حساب، تسجيل الدخول" : "إنشاء حساب جديد"}
         </Button>
       </form>
     </main>
