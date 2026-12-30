@@ -44,6 +44,18 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+// Only this site and Lovable's editor may show the cashier inside another page, so no other site can lay a trap over its buttons.
+const CONTENT_POLICY =
+  "frame-ancestors 'self' https://lovable.dev https://*.lovable.dev; base-uri 'self'; object-src 'none'; form-action 'self'";
+
+function protect(response: Response): Response {
+  if (!response.headers.get("content-type")?.includes("text/html")) return response;
+  const page = new Response(response.body, response);
+  page.headers.set("content-security-policy", CONTENT_POLICY);
+  page.headers.set("permissions-policy", "camera=(), microphone=(), geolocation=()");
+  return page;
+}
+
 // Hosting compresses every response at the edge. Never compress a body (gzip, brotli,
 // CompressionStream) or set content-encoding here or in a server route: the body gets encoded
 // twice and renders garbled.
@@ -52,7 +64,7 @@ export default {
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      return protect(await normalizeCatastrophicSsrResponse(response));
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {

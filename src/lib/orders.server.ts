@@ -282,8 +282,15 @@ async function refund(order: OrderRow) {
     console.error("refund failed", order.order_no, error);
   }
   const payment_status = ok ? "refunded" : "refund_failed";
-  must(await db.from("orders").update({ payment_status }).eq("id", order.id).select("id").single());
-  return { refunded: ok };
+  // Two refunds at once: the one that failed must not hide the one that worked.
+  const saved = await db
+    .from("orders")
+    .update({ payment_status })
+    .eq("id", order.id)
+    .neq("payment_status", "refunded")
+    .select("id");
+  if (saved.error) throw new Error(saved.error.message);
+  return { refunded: ok || !saved.data.length };
 }
 
 export async function moveOrder(input: {

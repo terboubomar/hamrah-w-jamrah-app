@@ -7,11 +7,12 @@ export const Route = createFileRoute("/api/public/orders")({
     handlers: {
       OPTIONS: async () => (await import("@/lib/public-api.server")).preflight(),
       POST: async ({ request }) => {
-        const { respond } = await import("@/lib/public-api.server");
+        const { limit, readJson, respond } = await import("@/lib/public-api.server");
         const { placeOrder } = await import("@/lib/orders.server");
-        return respond(async () =>
-          placeOrder(orderInput.parse(await request.json()), new URL(request.url).origin),
-        );
+        return respond(async () => {
+          limit(request, "order", 30);
+          return placeOrder(orderInput.parse(await readJson(request)), new URL(request.url).origin);
+        });
       },
     },
   },
