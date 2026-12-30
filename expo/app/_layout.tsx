@@ -18,6 +18,7 @@ import { platformStackOptions } from "../components/native/stackOptions";
 import { OSBridge } from "../components/os/OSBridge";
 import { ExpandHost } from "../components/ui/ExpandCard";
 import { ReduceMotionSync, useEntranceReady } from "../lib/motion";
+import { startPush } from "../lib/push";
 import { loadSaved } from "../lib/store";
 import { navigationThemes, useAppColorScheme } from "../lib/theme";
 import { ToastHost } from "../components/ui/Toast";
@@ -73,6 +74,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     void loadSaved();
+    startPush();
   }, []);
 
   useLayoutEffect(() => {

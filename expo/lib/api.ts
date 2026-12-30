@@ -39,6 +39,10 @@ export type CustomerOrder = {
   total: number;
   readyMinutes: number | null;
   rejectReason: string | null;
+  /** When each step happened. */
+  times?: Record<"new" | "accepted" | "ready" | "collected", string | null>;
+  /** Names this order to the notification service. Null until the website can send notifications. */
+  pushId?: string | null;
 };
 export type NewOrder = {
   requestId: string;

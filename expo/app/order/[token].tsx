@@ -1,13 +1,15 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, AppState, View } from "react-native";
 
 import { BranchHeader } from "@/components/branch-actions";
+import { Icon } from "@/components/icon";
 import { Screen } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { getOrder, type CustomerOrder } from "@/lib/api";
+import { useOrderUpdates } from "@/lib/push";
 import { clearCart, sar, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
@@ -25,6 +27,8 @@ export default function OrderScreen() {
   const done = order ? finished(order) : false;
   const paid = order ? order.paymentStatus !== "pending" : false;
 
+  const updates = useOrderUpdates(done ? null : order?.pushId);
+
   const load = useCallback(async () => {
     try {
       const next = await getOrder(token);
@@ -39,7 +43,12 @@ export default function OrderScreen() {
     void load();
     if (done) return;
     const timer = setInterval(() => void load(), 6000);
-    return () => clearInterval(timer);
+    // Timers sleep while the phone is locked: refresh at once when the customer comes back.
+    const back = AppState.addEventListener("change", (state) => state === "active" && void load());
+    return () => {
+      clearInterval(timer);
+      back.remove();
+    };
   }, [load, done]);
 
   const openPayment = useCallback(
@@ -78,8 +87,14 @@ export default function OrderScreen() {
     );
 
   const { title, detail } = describe(order);
-  const steps = ["استلمنا طلبك", "قيد التحضير", order.fulfilment === "delivery" ? "مع المندوب" : "جاهز للاستلام"];
-  const reached = { new: 0, accepted: 1, ready: 2, collected: 2, rejected: -1 }[order.status];
+  const delivery = order.fulfilment === "delivery";
+  const steps = [
+    { key: "new", label: "وصل طلبك للفرع" },
+    { key: "accepted", label: "قيد التحضير" },
+    { key: "ready", label: delivery ? "جاهز وينتظر المندوب" : "جاهز للاستلام" },
+    { key: "collected", label: delivery ? "مع المندوب" : "تم الاستلام" },
+  ] as const;
+  const reached = { new: 0, accepted: 1, ready: 2, collected: 3, rejected: -1 }[order.status];
 
   return (
     <Screen
@@ -100,15 +115,30 @@ export default function OrderScreen() {
 
       {paid && reached >= 0 ? (
         <View className="gap-4 rounded-card bg-card p-inset">
-          {steps.map((step, i) => (
-            <View key={step} className="flex-row items-center gap-3" accessibilityLabel={`${step}، ${i <= reached ? "تم" : "لم يتم بعد"}`}>
+          {steps.map(({ key, label }, i) => (
+            <View key={key} className="flex-row items-center gap-3" accessibilityLabel={`${label}، ${i <= reached ? "تم" : "لم يتم بعد"}`} accessible>
               <View className={`h-7 w-7 items-center justify-center rounded-full border-2 ${i <= reached ? "border-primary bg-primary" : "border-border"}`}>
                 <Text className={`text-sm font-bold ${i <= reached ? "text-primary-foreground" : "text-muted-foreground"}`}>{i < reached || order.status === "collected" ? "✓" : i + 1}</Text>
               </View>
-              <Text className={i === reached ? "font-bold" : i < reached ? "" : "text-muted-foreground"}>{step}</Text>
+              <Text className={`flex-1 ${i === reached ? "font-bold" : i < reached ? "" : "text-muted-foreground"}`}>{label}</Text>
+              {order.times?.[key] ? <Text variant="caption">{clock(order.times[key])}</Text> : null}
             </View>
           ))}
         </View>
+      ) : null}
+
+      {done ? null : updates.ask ? (
+        <View className="gap-3 rounded-card bg-card p-inset">
+          <View className="flex-row items-center gap-3">
+            <Icon name="bell.fill" size={24} color={c.primary} />
+            <Text className="flex-1">{`نرسل لك تنبيهًا عندما يبدأ التحضير وعندما ${delivery ? "يستلم المندوب طلبك" : "يجهز طلبك"}.`}</Text>
+          </View>
+          <Button variant="tinted" onPress={() => void updates.ask?.()}>
+            فعّل التنبيهات
+          </Button>
+        </View>
+      ) : updates.on ? (
+        <Text variant="caption">ستصلك تنبيهات طلبك، ويمكنك إغلاق التطبيق.</Text>
       ) : null}
 
       {paid ? (
@@ -146,6 +176,8 @@ export default function OrderScreen() {
   );
 }
 
+const clock = (time: string | number) => new Date(time).toLocaleTimeString("ar-SA-u-nu-latn", { hour: "numeric", minute: "2-digit" });
+
 function describe(o: CustomerOrder): { title: string; detail?: string } {
   if (o.paymentExpired) return { title: "انتهت مهلة الدفع", detail: "لم يُخصم أي مبلغ. أصنافك ما زالت في السلة." };
   if (o.paymentStatus === "pending") return { title: "بانتظار الدفع", detail: "يصل طلبك للفرع بعد إتمام الدفع." };
@@ -153,12 +185,13 @@ function describe(o: CustomerOrder): { title: string; detail?: string } {
     case "new":
       return { title: "وصل طلبك للفرع", detail: "بانتظار تأكيد الفرع." };
     case "accepted":
-      return { title: "طلبك قيد التحضير", detail: o.readyMinutes ? `يكون جاهزًا خلال ${o.readyMinutes} دقيقة تقريبًا من قبوله.` : undefined };
+      return { title: "طلبك قيد التحضير", detail: o.readyMinutes && o.times?.accepted ? `يجهز الساعة ${clock(Date.parse(o.times.accepted) + o.readyMinutes * 60_000)} تقريبًا.` : undefined };
     case "ready":
       return o.fulfilment === "delivery"
-        ? { title: "طلبك جاهز للتوصيل" }
+        ? { title: "طلبك جاهز", detail: "بانتظار المندوب." }
         : { title: "طلبك جاهز", detail: `أعطِ الكاشير رقم الطلب ${o.orderNo}.` };
     case "collected":
+      if (o.fulfilment === "delivery") return { title: "طلبك مع المندوب", detail: "في الطريق إليك. بالعافية!" };
       return { title: "بالعافية!", detail: "شكرًا لطلبك من حمرة وجمرة." };
     case "rejected":
       return {

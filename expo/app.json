@@ -23,6 +23,16 @@
       "output": "single"
     },
     "plugins": [
+      [
+        "onesignal-expo-plugin",
+        {
+          "mode": "production",
+          "disableNSE": true,
+          "disableLocation": true,
+          "disableInAppMessages": true,
+          "smallIconAccentColor": "#BE1E2D"
+        }
+      ],
       "./plugins/lovable-android-min-sdk",
       "expo-router",
       "expo-asset",

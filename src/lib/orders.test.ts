@@ -5,6 +5,7 @@ import {
   OrderError,
   normalizePhone,
   orderInput,
+  orderNotice,
   priceCart,
   splitCalories,
   type MenuItem,
@@ -45,6 +46,30 @@ describe("priceCart", () => {
   );
   it("refuses an item that is not on the active menu", () => {
     expect(() => priceCart(line(["size:s"]), [])).toThrow("item_unavailable");
+  });
+});
+
+describe("orderNotice", () => {
+  const order = {
+    order_no: 1001,
+    fulfilment: "pickup" as const,
+    status: "accepted" as const,
+    ready_minutes: 20,
+    reject_reason: null,
+  };
+  it("tells the customer what changed", () => {
+    expect(orderNotice(order)?.body).toContain("20 دقيقة");
+    expect(orderNotice({ ...order, status: "ready" })?.body).toContain("من الفرع");
+    expect(orderNotice({ ...order, status: "collected", fulfilment: "delivery" })?.title).toContain(
+      "المندوب",
+    );
+    expect(orderNotice({ ...order, status: "rejected", reject_reason: "نفد" })?.body).toContain(
+      "نفد",
+    );
+  });
+  it("stays quiet when there is nothing to do", () => {
+    expect(orderNotice({ ...order, status: "ready", fulfilment: "delivery" })).toBeNull();
+    expect(orderNotice({ ...order, status: "collected" })).toBeNull();
   });
 });
 

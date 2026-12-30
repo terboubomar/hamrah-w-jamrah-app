@@ -31,6 +31,7 @@ npm run dev
 | Cashier screen (branch staff) | website home page, `src/components/cashier.tsx` |
 | Order rules and prices | `src/lib/orders.ts`, `src/lib/orders.server.ts` |
 | Moyasar payments and refunds | `src/lib/moyasar.server.ts` |
+| App notifications | `src/lib/onesignal.server.ts`, `expo/lib/push.ts` |
 | Sign-in by SMS code | `src/lib/sign-in.server.ts`, `src/lib/onesignal.server.ts` |
 | Routes the app calls | `src/routes/api/public/` |
 | Database, to apply through Lovable | `database/schema.sql` |
@@ -39,8 +40,14 @@ npm run dev
 The app holds no keys. The server prices every order from the live menu and asks Moyasar whether it was paid.
 An order reaches the cashier only after payment.
 
-Secrets needed in Lovable (never in this repo, which is public): `MOYASAR_SECRET_KEY` for payments, and
-`ONESIGNAL_APP_ID` and `ONESIGNAL_API_KEY` for sign-in codes (`ONESIGNAL_SMS_FROM` too with several sender names).
-Sign-in appears in the app once both OneSignal secrets are set. Create `phone_codes` from `database/schema.sql` first.
+Secrets needed in Lovable (never in this repo, which is public):
+
+| Secret | Turns on |
+|---|---|
+| `MOYASAR_SECRET_KEY` | payments |
+| `ONESIGNAL_APP_ID`, `ONESIGNAL_API_KEY` | app notifications for order updates |
+| `ONESIGNAL_SMS_FROM` (approved sender name) | sign-in by SMS code, with the two above |
+
+Notifications also need the Apple (APNs) and Google (Firebase) credentials in OneSignal, and an installed app build.
 
 Checks: `bun run test`, `bun run build`, and in `expo/`: `bun run typecheck`, `bun run lint`.

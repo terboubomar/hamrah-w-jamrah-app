@@ -10,10 +10,12 @@ import {
   refundInFull,
   settledPayment,
 } from "./moyasar.server";
+import { isPushReady, sendPush } from "./onesignal.server";
 import { isSignInReady, sessionPhone } from "./sign-in.server";
 import {
   OrderError,
   allowedFrom,
+  orderNotice,
   priceCart,
   splitCalories,
   type MenuItem,
@@ -47,6 +49,10 @@ export type OrderRow = {
   ready_minutes: number | null;
   reject_reason: string | null;
   created_at: string;
+  paid_at: string | null;
+  accepted_at: string | null;
+  ready_at: string | null;
+  closed_at: string | null;
 };
 
 type Settings = { is_open: boolean; delivery_enabled: boolean; delivery_fee: number };
@@ -188,6 +194,14 @@ export async function getOrderForCustomer(token: string) {
     total: order.total,
     readyMinutes: order.ready_minutes,
     rejectReason: order.reject_reason,
+    times: {
+      new: order.paid_at,
+      accepted: order.accepted_at,
+      ready: order.ready_at,
+      collected: order.status === "collected" ? order.closed_at : null,
+    },
+    // Named by order, not by phone number: anyone can type a number, only this phone holds the order.
+    pushId: isPushReady() && order.payment_status !== "pending" ? order.id : null,
   };
 }
 
@@ -201,6 +215,17 @@ export async function assertStaff(userId: string) {
   const row = await db.from("staff").select("user_id").eq("user_id", userId).maybeSingle();
   if (row.error) throw new Error(row.error.message);
   if (!row.data) throw new Error("not_staff");
+}
+
+/** A failed notification never blocks the cashier. The order screen shows every update anyway. */
+async function notify(order: OrderRow) {
+  const notice = orderNotice(order);
+  if (!notice || !isPushReady()) return;
+  try {
+    await sendPush(order.id, { ...notice, data: { order: order.access_token } });
+  } catch (error) {
+    console.error("notification failed", order.order_no, error);
+  }
 }
 
 async function refund(order: OrderRow) {
@@ -239,7 +264,12 @@ export async function moveOrder(input: {
     .maybeSingle();
   if (updated.error) throw new Error(updated.error.message);
   if (!updated.data) throw new Error("order_changed");
-  return input.to === "rejected" ? refund(updated.data as OrderRow) : { refunded: false };
+  const order = updated.data as OrderRow;
+  const [result] = await Promise.all([
+    input.to === "rejected" ? refund(order) : { refunded: false },
+    notify(order),
+  ]);
+  return result;
 }
 
 export async function retryRefund(id: string) {

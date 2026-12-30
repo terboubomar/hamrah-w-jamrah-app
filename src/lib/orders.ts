@@ -124,6 +124,39 @@ export function splitCalories(item: MenuItem): MenuItem & { calories: number | n
   };
 }
 
+/** The notification for each cashier action, or null when the customer has nothing to do or learn. */
+export function orderNotice(order: {
+  order_no: number;
+  fulfilment: "pickup" | "delivery";
+  status: OrderStatus;
+  ready_minutes: number | null;
+  reject_reason: string | null;
+}): { title: string; body: string } | null {
+  const number = `طلب رقم ${order.order_no}`;
+  const delivery = order.fulfilment === "delivery";
+  switch (order.status) {
+    case "accepted":
+      return {
+        title: "طلبك قيد التحضير",
+        body: order.ready_minutes
+          ? `${number} يجهز خلال ${order.ready_minutes} دقيقة تقريبًا.`
+          : `بدأنا تحضير ${number}.`,
+      };
+    case "ready":
+      return delivery ? null : { title: "طلبك جاهز", body: `استلم ${number} من الفرع.` };
+    case "collected":
+      // For delivery the cashier marks this when the courier takes the order.
+      return delivery ? { title: "طلبك مع المندوب", body: `${number} في الطريق إليك.` } : null;
+    case "rejected":
+      return {
+        title: "اعتذر الفرع عن طلبك",
+        body: `${order.reject_reason ? `السبب: ${order.reject_reason}. ` : ""}افتح التطبيق لمتابعة إعادة المبلغ.`,
+      };
+    default:
+      return null;
+  }
+}
+
 /** Which states an order may come from for each cashier action. */
 export const allowedFrom: Record<Exclude<OrderStatus, "new">, OrderStatus[]> = {
   accepted: ["new"],
