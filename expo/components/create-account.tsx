@@ -43,6 +43,7 @@ export function CreateAccount() {
       <Button className="min-h-[52px]" onPress={create}>
         {confirm ? "المتابعة برمز التأكيد" : "إنشاء الحساب"}
       </Button>
+      <Text variant="caption">بإنشاء الحساب فإنك توافق على شروط الاستخدام وسياسة الخصوصية أدناه.</Text>
     </View>
   );
 }

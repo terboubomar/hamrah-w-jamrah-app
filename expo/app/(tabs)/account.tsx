@@ -4,7 +4,6 @@ import { useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { BranchHeader } from "@/components/branch-actions";
 import { CreateAccount } from "@/components/create-account";
 import { Icon } from "@/components/icon";
 import { ActiveOrder, Onward, PastOrder } from "@/components/order-cards";
@@ -21,7 +20,7 @@ export default function AccountScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const menu = useMenu();
-  const { customer, session, address, branch } = useStore();
+  const { customer, session, address } = useStore();
   const { orders, active, loaded } = useOrders();
   const [asking, setAsking] = useState(false);
   const phone = digitsOf(session?.phone ?? customer.phone);
@@ -87,13 +86,9 @@ export default function AccountScreen() {
           <CreateAccount />
         )}
 
-        <View className="gap-3">
-          <Text accessibilityRole="header" variant="subtitle">
-            الفرع والمساعدة
-          </Text>
-          <View className="rounded-card bg-card p-5">
-            <BranchHeader branch={branch} />
-          </View>
+        <View className="overflow-hidden rounded-card bg-card">
+          <Row icon="doc.text" label="شروط الاستخدام" onPress={() => router.push("/legal/terms")} />
+          <Row icon="lock.fill" label="سياسة الخصوصية" line onPress={() => router.push("/legal/privacy")} />
         </View>
 
         {member ? (
@@ -133,16 +128,18 @@ export default function AccountScreen() {
   );
 }
 
-function Row({ icon, label, detail, line, onPress }: { icon: SFSymbol; label: string; detail: string; line?: boolean; onPress: () => void }) {
+function Row({ icon, label, detail, line, onPress }: { icon: SFSymbol; label: string; detail?: string; line?: boolean; onPress: () => void }) {
   const c = useThemeColors();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${label}، ${detail}`} onPress={onPress} className={`min-h-[72px] flex-row items-center gap-4 px-inset py-3 active:bg-muted ${line ? "border-t border-border" : ""}`}>
+    <Pressable accessibilityRole="button" accessibilityLabel={detail ? `${label}، ${detail}` : label} onPress={onPress} className={`${detail ? "min-h-[72px]" : "min-h-[56px]"} flex-row items-center gap-4 px-inset py-3 active:bg-muted ${line ? "border-t border-border" : ""}`}>
       <Icon name={icon} size={24} color={c.primary} />
       <View className="flex-1">
         <Text className="font-bold">{label}</Text>
-        <Text variant="caption" numberOfLines={2}>
-          {detail}
-        </Text>
+        {detail ? (
+          <Text variant="caption" numberOfLines={2}>
+            {detail}
+          </Text>
+        ) : null}
       </View>
       <Onward color={c.mutedForeground} />
     </Pressable>
