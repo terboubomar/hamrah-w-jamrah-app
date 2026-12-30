@@ -10,33 +10,103 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiPublicMenuRouteImport } from './routes/api/public/menu'
+import { Route as ApiPublicMoyasarCallbackRouteImport } from './routes/api/public/moyasar-callback'
+import { Route as ApiPublicOrdersRouteImport } from './routes/api/public/orders'
+import { Route as ApiPublicPaidRouteImport } from './routes/api/public/paid'
+import { Route as ApiPublicOrderTokenRouteImport } from './routes/api/public/order.$token'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicMenuRoute = ApiPublicMenuRouteImport.update({
+  id: '/api/public/menu',
+  path: '/api/public/menu',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicMoyasarCallbackRoute =
+  ApiPublicMoyasarCallbackRouteImport.update({
+    id: '/api/public/moyasar-callback',
+    path: '/api/public/moyasar-callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicOrdersRoute = ApiPublicOrdersRouteImport.update({
+  id: '/api/public/orders',
+  path: '/api/public/orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicPaidRoute = ApiPublicPaidRouteImport.update({
+  id: '/api/public/paid',
+  path: '/api/public/paid',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicOrderTokenRoute = ApiPublicOrderTokenRouteImport.update({
+  id: '/api/public/order/$token',
+  path: '/api/public/order/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/public/menu': typeof ApiPublicMenuRoute
+  '/api/public/moyasar-callback': typeof ApiPublicMoyasarCallbackRoute
+  '/api/public/orders': typeof ApiPublicOrdersRoute
+  '/api/public/paid': typeof ApiPublicPaidRoute
+  '/api/public/order/$token': typeof ApiPublicOrderTokenRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/public/menu': typeof ApiPublicMenuRoute
+  '/api/public/moyasar-callback': typeof ApiPublicMoyasarCallbackRoute
+  '/api/public/orders': typeof ApiPublicOrdersRoute
+  '/api/public/paid': typeof ApiPublicPaidRoute
+  '/api/public/order/$token': typeof ApiPublicOrderTokenRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/public/menu': typeof ApiPublicMenuRoute
+  '/api/public/moyasar-callback': typeof ApiPublicMoyasarCallbackRoute
+  '/api/public/orders': typeof ApiPublicOrdersRoute
+  '/api/public/paid': typeof ApiPublicPaidRoute
+  '/api/public/order/$token': typeof ApiPublicOrderTokenRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/api/public/menu'
+    | '/api/public/moyasar-callback'
+    | '/api/public/orders'
+    | '/api/public/paid'
+    | '/api/public/order/$token'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/api/public/menu'
+    | '/api/public/moyasar-callback'
+    | '/api/public/orders'
+    | '/api/public/paid'
+    | '/api/public/order/$token'
+  id:
+    | '__root__'
+    | '/'
+    | '/api/public/menu'
+    | '/api/public/moyasar-callback'
+    | '/api/public/orders'
+    | '/api/public/paid'
+    | '/api/public/order/$token'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiPublicMenuRoute: typeof ApiPublicMenuRoute
+  ApiPublicMoyasarCallbackRoute: typeof ApiPublicMoyasarCallbackRoute
+  ApiPublicOrdersRoute: typeof ApiPublicOrdersRoute
+  ApiPublicPaidRoute: typeof ApiPublicPaidRoute
+  ApiPublicOrderTokenRoute: typeof ApiPublicOrderTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +118,51 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/menu': {
+      id: '/api/public/menu'
+      path: '/api/public/menu'
+      fullPath: '/api/public/menu'
+      preLoaderRoute: typeof ApiPublicMenuRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/moyasar-callback': {
+      id: '/api/public/moyasar-callback'
+      path: '/api/public/moyasar-callback'
+      fullPath: '/api/public/moyasar-callback'
+      preLoaderRoute: typeof ApiPublicMoyasarCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/orders': {
+      id: '/api/public/orders'
+      path: '/api/public/orders'
+      fullPath: '/api/public/orders'
+      preLoaderRoute: typeof ApiPublicOrdersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/paid': {
+      id: '/api/public/paid'
+      path: '/api/public/paid'
+      fullPath: '/api/public/paid'
+      preLoaderRoute: typeof ApiPublicPaidRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/order/$token': {
+      id: '/api/public/order/$token'
+      path: '/api/public/order/$token'
+      fullPath: '/api/public/order/$token'
+      preLoaderRoute: typeof ApiPublicOrderTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiPublicMenuRoute: ApiPublicMenuRoute,
+  ApiPublicMoyasarCallbackRoute: ApiPublicMoyasarCallbackRoute,
+  ApiPublicOrdersRoute: ApiPublicOrdersRoute,
+  ApiPublicPaidRoute: ApiPublicPaidRoute,
+  ApiPublicOrderTokenRoute: ApiPublicOrderTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,12 +1,6 @@
 # hamrah-w-jamrah-app
 
-Create a native iPhone and Android app (Expo) called "حمرة وجمرة", together with a website in the same project that serves as its backend. This is only an empty starting point: all real code will be written outside Lovable and pushed through GitHub sync, so please do as little as possible.
-
-Mobile app: one single screen that shows the text "حمرة وجمرة" and nothing else.
-Website: one single page that shows the text "الكاشير" and nothing else.
-Backend: enable the built-in backend and connect both the website and the mobile app to it. Do not create any tables, sign-in, or sample data.
-
-Do not add other screens, features, designs, images, icons or generated media. Do not publish anything. Do not ask questions: use the simplest default. Stop as soon as both show their text.
+Ordering app (iPhone and Android) and cashier screen for حمرة وجمرة, charcoal shawarma in Qatif.
 
 This project was built with [Lovable](https://lovable.dev).
 
@@ -28,3 +22,21 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## How it works
+
+| Part | Where |
+| --- | --- |
+| Customer app (iPhone and Android) | `expo/` |
+| Cashier screen (branch staff) | website home page, `src/components/cashier.tsx` |
+| Order rules and prices | `src/lib/orders.ts`, `src/lib/orders.server.ts` |
+| Moyasar payments and refunds | `src/lib/moyasar.server.ts` |
+| Routes the app calls | `src/routes/api/public/` |
+| Database, to apply through Lovable | `database/schema.sql` |
+
+The app holds no keys. The server prices every order from the live menu and asks Moyasar whether it was paid.
+An order reaches the cashier only after payment.
+
+Secret needed in Lovable (never in this repo, which is public): `MOYASAR_SECRET_KEY`.
+
+Checks: `bun run test`, `bun run build`, and in `expo/`: `bun run typecheck`, `bun run lint`.

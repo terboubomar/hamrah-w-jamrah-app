@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+
+import { settledPayment, type Invoice } from "./moyasar.server";
+import { OrderError, normalizePhone, orderInput, priceCart, type MenuItem } from "./orders";
+
+const id = "11111111-1111-4111-8111-111111111111";
+const item: MenuItem = {
+  id,
+  category_id: id,
+  name: "صنف تجريبي",
+  description: null,
+  price: 1500,
+  image_url: null,
+  options: [
+    {
+      id: "size",
+      name: "الحجم",
+      min: 1,
+      max: 1,
+      choices: [
+        { id: "s", name: "صغير", price: 0 },
+        { id: "l", name: "كبير", price: 500 },
+      ],
+    },
+  ],
+};
+const line = (choiceIds: string[], quantity = 1) => [{ itemId: id, quantity, choiceIds }];
+
+describe("priceCart", () => {
+  it("uses menu prices and adds choices", () => {
+    const { lines, subtotal } = priceCart(line(["size:l"], 3), [item]);
+    expect(subtotal).toBe(6000);
+    expect(lines[0]).toMatchObject({ unit_price: 2000, choices: ["كبير"] });
+  });
+  it.each([[[]], [["size:s", "size:l"]], [["size:x"]], [["size:s", "other:1"]]])(
+    "refuses choices %j",
+    (choices) => expect(() => priceCart(line(choices), [item])).toThrow(OrderError),
+  );
+  it("refuses an item that is not on the active menu", () => {
+    expect(() => priceCart(line(["size:s"]), [])).toThrow("item_unavailable");
+  });
+});
+
+describe("orderInput", () => {
+  const base = { requestId: id, name: "عمر", phone: "0512345678", items: line([]) };
+  it("normalises Saudi mobile numbers", () => {
+    for (const p of ["0512345678", "+966 51 234 5678", "٠٥١٢٣٤٥٦٧٨", "00966512345678"])
+      expect(normalizePhone(p)).toBe("0512345678");
+  });
+  it("needs an address for delivery only", () => {
+    expect(orderInput.safeParse({ ...base, fulfilment: "pickup" }).success).toBe(true);
+    expect(orderInput.safeParse({ ...base, fulfilment: "delivery" }).success).toBe(false);
+  });
+  it("refuses bad quantities and phones", () => {
+    const bad = { ...base, fulfilment: "pickup" };
+    expect(orderInput.safeParse({ ...bad, items: line([], -1) }).success).toBe(false);
+    expect(orderInput.safeParse({ ...bad, phone: "0123" }).success).toBe(false);
+  });
+});
+
+describe("settledPayment", () => {
+  const paid: Invoice = {
+    id: "inv",
+    status: "paid",
+    amount: 2000,
+    currency: "SAR",
+    url: "",
+    payments: [
+      { id: "p0", status: "failed", amount: 2000 },
+      { id: "p1", status: "paid", amount: 2000 },
+    ],
+  };
+  it("accepts only a full payment in riyals", () => {
+    expect(settledPayment(paid, 2000)).toBe("p1");
+    expect(settledPayment(paid, 2500)).toBeNull();
+    expect(settledPayment({ ...paid, currency: "USD" }, 2000)).toBeNull();
+    expect(settledPayment({ ...paid, status: "initiated" }, 2000)).toBeNull();
+  });
+});

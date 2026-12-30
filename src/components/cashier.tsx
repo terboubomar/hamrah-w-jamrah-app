@@ -1,0 +1,478 @@
+import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { BellRing, Phone, Store, Truck, VolumeX } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { toast } from "sonner";
+
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Toaster } from "@/components/ui/sonner";
+import { Switch } from "@/components/ui/switch";
+import { supabase } from "@/integrations/supabase/client";
+import { enableSound, ring } from "@/lib/alarm";
+import { checkStaff, moveOrderFn, retryRefundFn, setStoreOpenFn } from "@/lib/cashier.functions";
+import { formatSar, type OrderLine, type OrderStatus, type PaymentStatus } from "@/lib/orders";
+
+// The generated types know these tables only after Lovable applies database/schema.sql.
+const db = supabase as unknown as SupabaseClient;
+
+type Order = {
+  id: string;
+  order_no: number;
+  customer_name: string;
+  customer_phone: string;
+  fulfilment: "pickup" | "delivery";
+  delivery_address: string | null;
+  note: string | null;
+  items: OrderLine[];
+  total: number;
+  status: OrderStatus;
+  payment_status: PaymentStatus;
+  ready_minutes: number | null;
+  paid_at: string;
+};
+
+const columns: { status: OrderStatus; title: string; empty: string }[] = [
+  { status: "new", title: "طلبات جديدة", empty: "لا توجد طلبات جديدة" },
+  { status: "accepted", title: "قيد التحضير", empty: "لا يوجد طلب قيد التحضير" },
+  { status: "ready", title: "جاهزة للاستلام", empty: "لا يوجد طلب جاهز" },
+];
+const readyOptions = [10, 15, 20, 30, 45];
+const rejectReasons = ["صنف غير متوفر", "الفرع مزدحم", "الفرع على وشك الإغلاق"];
+
+export function Cashier() {
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  return (
+    <>
+      {session === undefined ? (
+        <Message title="جارٍ التحميل" />
+      ) : session ? (
+        <StaffGate userId={session.user.id} />
+      ) : (
+        <SignIn />
+      )}
+      <Toaster position="top-center" dir="rtl" />
+    </>
+  );
+}
+
+function Message({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <main className="grid min-h-screen place-content-center gap-4 p-6 text-center">
+      <h1 className="text-xl font-bold">{title}</h1>
+      {children}
+    </main>
+  );
+}
+
+function SignIn() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    void enableSound();
+    const { error: failed } = await supabase.auth.signInWithPassword({
+      email: String(form.get("email")),
+      password: String(form.get("password")),
+    });
+    if (failed) setError("البريد أو كلمة المرور غير صحيحة.");
+    setBusy(false);
+  }
+  return (
+    <main className="grid min-h-screen place-items-center p-6">
+      <form onSubmit={submit} className="w-full max-w-sm space-y-5 rounded-xl bg-card p-6">
+        <div>
+          <h1 className="text-2xl font-bold text-primary">حمرة وجمرة</h1>
+          <p className="text-muted-foreground">دخول الكاشير</p>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="email">البريد الإلكتروني</Label>
+          <Input
+            id="email"
+            name="email"
+            type="email"
+            dir="ltr"
+            autoComplete="username"
+            required
+            className="h-11"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="password">كلمة المرور</Label>
+          <Input
+            id="password"
+            name="password"
+            type="password"
+            dir="ltr"
+            autoComplete="current-password"
+            required
+            className="h-11"
+          />
+        </div>
+        {error && (
+          <p role="alert" className="text-sm font-semibold text-destructive">
+            {error}
+          </p>
+        )}
+        <Button type="submit" disabled={busy} className="h-12 w-full text-base">
+          {busy ? "جارٍ الدخول" : "دخول"}
+        </Button>
+      </form>
+    </main>
+  );
+}
+
+function StaffGate({ userId }: { userId: string }) {
+  const check = useServerFn(checkStaff);
+  const { data, error, refetch } = useQuery({
+    queryKey: ["staff", userId],
+    queryFn: () => check(),
+  });
+  if (data?.staff) return <Board />;
+  if (error)
+    return (
+      <Message title="تعذّر الاتصال بالخادم">
+        <Button onClick={() => void refetch()}>إعادة المحاولة</Button>
+      </Message>
+    );
+  if (!data) return <Message title="جارٍ التحميل" />;
+  return (
+    <Message title="هذا الحساب غير مضاف كموظف في الفرع">
+      <Button onClick={() => void supabase.auth.signOut()}>تسجيل الخروج</Button>
+    </Message>
+  );
+}
+
+function Board() {
+  const client = useQueryClient();
+  const orders = useQuery({
+    queryKey: ["orders"],
+    queryFn: async () => {
+      const { data, error } = await db
+        .from("orders")
+        .select(
+          "id, order_no, customer_name, customer_phone, fulfilment, delivery_address, note, items, total, status, payment_status, ready_minutes, paid_at",
+        )
+        .or(
+          "and(status.in.(new,accepted,ready),payment_status.eq.paid),and(status.eq.rejected,payment_status.in.(paid,refund_failed))",
+        )
+        .order("paid_at");
+      if (error) throw error;
+      return data as Order[];
+    },
+    // Realtime is the fast path. This catches anything missed while the connection was down.
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: true,
+  });
+
+  useEffect(() => {
+    const channel = db
+      .channel("orders")
+      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => {
+        void client.invalidateQueries({ queryKey: ["orders"] });
+      })
+      .subscribe();
+    return () => void db.removeChannel(channel);
+  }, [client]);
+
+  const all = orders.data ?? [];
+  const waiting = all.filter((o) => o.status === "new").length;
+  const refunds = all.filter((o) => o.status === "rejected");
+
+  const [sound, setSound] = useState(false);
+  useEffect(() => {
+    void enableSound().then(setSound);
+  }, []);
+  // Keeps ringing until every new order is answered.
+  useEffect(() => {
+    if (!waiting || !sound) return;
+    ring();
+    const timer = setInterval(ring, 4000);
+    return () => clearInterval(timer);
+  }, [waiting, sound]);
+  useEffect(() => {
+    document.title = waiting ? `(${waiting}) طلب جديد` : "كاشير حمرة وجمرة";
+  }, [waiting]);
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-card px-5 py-3">
+        <h1 className="text-xl font-bold text-primary">حمرة وجمرة</h1>
+        <OpenSwitch />
+        <Button
+          variant="ghost"
+          className="ms-auto h-11"
+          onClick={() => void supabase.auth.signOut()}
+        >
+          تسجيل الخروج
+        </Button>
+      </header>
+      {!sound && (
+        <button
+          type="button"
+          onClick={() => void enableSound().then(setSound)}
+          className="flex min-h-12 items-center justify-center gap-2 bg-primary px-4 font-bold text-primary-foreground"
+        >
+          <VolumeX aria-hidden className="size-5" />
+          الصوت متوقف. اضغط هنا لتشغيل تنبيه الطلبات
+        </button>
+      )}
+      {orders.error && (
+        <p
+          role="alert"
+          className="bg-destructive px-5 py-3 font-semibold text-destructive-foreground"
+        >
+          تعذّر تحديث الطلبات. تحقق من الإنترنت، وسنحاول مجددًا تلقائيًا.
+        </p>
+      )}
+      {refunds.map((o) => (
+        <RefundAlert key={o.id} order={o} />
+      ))}
+      <main className="grid flex-1 gap-5 p-5 lg:grid-cols-3">
+        {columns.map(({ status, title, empty }) => {
+          const list = all.filter((o) => o.status === status);
+          return (
+            <section key={status} aria-label={title}>
+              <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
+                {status === "new" && list.length > 0 && (
+                  <BellRing aria-hidden className="size-5 text-primary" />
+                )}
+                {title}
+                <span className="tabular-nums text-muted-foreground">{list.length}</span>
+              </h2>
+              {list.length === 0 ? (
+                <p className="rounded-xl border border-dashed p-6 text-center text-muted-foreground">
+                  {orders.isPending ? "جارٍ التحميل" : empty}
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {list.map((order) => (
+                    <OrderCard key={order.id} order={order} />
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })}
+      </main>
+    </div>
+  );
+}
+
+function OpenSwitch() {
+  const client = useQueryClient();
+  const save = useServerFn(setStoreOpenFn);
+  const { data } = useQuery({
+    queryKey: ["settings"],
+    queryFn: async () => {
+      const { data, error } = await db.from("store_settings").select("is_open").single();
+      if (error) throw error;
+      return data as { is_open: boolean };
+    },
+  });
+  const change = useMutation({
+    mutationFn: (isOpen: boolean) => save({ data: { isOpen } }),
+    onError: () => toast.error("لم يُحفظ التغيير. حاول مرة أخرى."),
+    onSettled: () => client.invalidateQueries({ queryKey: ["settings"] }),
+  });
+  const open = change.isPending ? change.variables : data?.is_open;
+  return (
+    <label className="flex min-h-11 items-center gap-3 font-semibold">
+      <Switch
+        dir="ltr"
+        checked={open ?? false}
+        disabled={open === undefined || change.isPending}
+        onCheckedChange={(next) => change.mutate(next)}
+      />
+      {open ? "نستقبل الطلبات" : "الطلبات متوقفة"}
+    </label>
+  );
+}
+
+function RefundAlert({ order }: { order: Order }) {
+  const client = useQueryClient();
+  const retry = useServerFn(retryRefundFn);
+  const run = useMutation({
+    mutationFn: () => retry({ data: { id: order.id } }),
+    onSuccess: ({ refunded }) =>
+      refunded ? toast.success("أُعيد المبلغ للعميل.") : toast.error("لم يكتمل الاسترداد."),
+    onError: () => toast.error("لم يكتمل الاسترداد."),
+    onSettled: () => client.invalidateQueries({ queryKey: ["orders"] }),
+  });
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-3 bg-destructive px-5 py-3 text-destructive-foreground"
+    >
+      <p className="font-semibold">
+        الطلب {order.order_no} مرفوض ولم يُعَد مبلغه ({formatSar(order.total)} ر.س) للعميل بعد.
+      </p>
+      <Button
+        variant="secondary"
+        className="h-11"
+        disabled={run.isPending}
+        onClick={() => run.mutate()}
+      >
+        {run.isPending ? "جارٍ الاسترداد" : "إعادة محاولة الاسترداد"}
+      </Button>
+    </div>
+  );
+}
+
+function OrderCard({ order }: { order: Order }) {
+  const client = useQueryClient();
+  const move = useServerFn(moveOrderFn);
+  const [rejecting, setRejecting] = useState(false);
+  const run = useMutation({
+    mutationFn: (data: Parameters<typeof move>[0]["data"]) => move({ data }),
+    onSuccess: (result, data) => {
+      if (data.to !== "rejected") return;
+      if (result.refunded) toast.success(`رُفض الطلب ${order.order_no} وأُعيد المبلغ.`);
+      else toast.error(`رُفض الطلب ${order.order_no}، لكن الاسترداد لم يكتمل.`);
+    },
+    onError: () => toast.error("لم يُحفظ التغيير. ربما حدّثه جهاز آخر."),
+    onSettled: () => client.invalidateQueries({ queryKey: ["orders"] }),
+  });
+  const time = new Date(order.paid_at).toLocaleTimeString("ar-SA-u-nu-latn", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const DeliveryIcon = order.fulfilment === "delivery" ? Truck : Store;
+
+  return (
+    <li className="space-y-3 rounded-xl bg-card p-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-2xl font-bold tabular-nums">{order.order_no}</h3>
+        <span className="text-muted-foreground">{time}</span>
+      </div>
+      <ul className="space-y-1.5 border-y py-3 text-lg">
+        {order.items.map((line, i) => (
+          <li key={i} className="flex gap-2">
+            <span className="font-bold tabular-nums text-primary">{line.quantity}×</span>
+            <span>
+              {line.name}
+              {line.choices.length > 0 && (
+                <span className="block text-base text-muted-foreground">
+                  {line.choices.join("، ")}
+                </span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {order.note && <p className="rounded-lg bg-muted p-3 font-semibold">ملاحظة: {order.note}</p>}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="font-semibold">{order.customer_name}</span>
+        <a
+          href={`tel:${order.customer_phone}`}
+          className="inline-flex min-h-11 items-center gap-1.5 underline"
+        >
+          <Phone aria-hidden className="size-4" />
+          <span dir="ltr">{order.customer_phone}</span>
+        </a>
+        <span className="inline-flex items-center gap-1.5">
+          <DeliveryIcon aria-hidden className="size-4" />
+          {order.fulfilment === "delivery" ? "توصيل" : "استلام من الفرع"}
+        </span>
+        <span className="ms-auto font-bold tabular-nums">{formatSar(order.total)} ر.س مدفوع</span>
+      </div>
+      {order.delivery_address && <p>{order.delivery_address}</p>}
+
+      {order.status === "new" && (
+        <div className="space-y-2">
+          <p className="font-semibold">قبول الطلب، ويكون جاهزًا خلال:</p>
+          <div className="grid grid-cols-5 gap-2">
+            {readyOptions.map((minutes) => (
+              <Button
+                key={minutes}
+                className="h-12 px-1 text-base"
+                disabled={run.isPending}
+                aria-label={`قبول، جاهز خلال ${minutes} دقيقة`}
+                onClick={() => run.mutate({ to: "accepted", id: order.id, readyMinutes: minutes })}
+              >
+                {minutes} د
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      {order.status === "accepted" && (
+        <Button
+          className="h-12 w-full text-base"
+          disabled={run.isPending}
+          onClick={() => run.mutate({ to: "ready", id: order.id })}
+        >
+          الطلب جاهز
+        </Button>
+      )}
+      {order.status === "ready" && (
+        <Button
+          className="h-12 w-full text-base"
+          disabled={run.isPending}
+          onClick={() => run.mutate({ to: "collected", id: order.id })}
+        >
+          {order.fulfilment === "delivery" ? "سُلّم للمندوب" : "استلمه العميل"}
+        </Button>
+      )}
+      {(order.status === "new" || order.status === "accepted") && (
+        <Button
+          variant="ghost"
+          className="h-11 w-full text-destructive hover:text-destructive"
+          disabled={run.isPending}
+          onClick={() => setRejecting(true)}
+        >
+          رفض الطلب
+        </Button>
+      )}
+
+      <AlertDialog open={rejecting} onOpenChange={setRejecting}>
+        <AlertDialogContent dir="rtl">
+          <AlertDialogHeader className="sm:text-start">
+            <AlertDialogTitle>رفض الطلب {order.order_no}؟</AlertDialogTitle>
+            <AlertDialogDescription>
+              سيُعاد {formatSar(order.total)} ر.س للعميل، ولا يمكن التراجع. اختر السبب:
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="grid gap-2">
+            {rejectReasons.map((reason) => (
+              <Button
+                key={reason}
+                variant="outline"
+                className="h-12"
+                onClick={() => {
+                  setRejecting(false);
+                  run.mutate({ to: "rejected", id: order.id, reason });
+                }}
+              >
+                {reason}
+              </Button>
+            ))}
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="h-11">إبقاء الطلب</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </li>
+  );
+}

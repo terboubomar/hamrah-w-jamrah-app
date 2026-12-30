@@ -1,23 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { Cashier } from "@/components/cashier";
+
 export const Route = createFileRoute("/")({
+  ssr: false,
   head: () => ({
     meta: [
-      { title: "الكاشير" },
-      { name: "description", content: "الكاشير" },
-      { property: "og:title", content: "الكاشير" },
-      { property: "og:description", content: "الكاشير" },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
+      { title: "كاشير حمرة وجمرة" },
+      { name: "description", content: "شاشة استقبال طلبات تطبيق حمرة وجمرة في الفرع" },
+      { name: "robots", content: "noindex" },
     ],
   }),
-  component: Index,
+  component: Cashier,
 });
-
-function Index() {
-  return (
-    <main className="flex min-h-screen items-center justify-center">
-      <h1>الكاشير</h1>
-    </main>
-  );
-}

@@ -1,0 +1,120 @@
+import { z } from "zod";
+
+// Shared order rules. Pure code only: no database, no secrets. Money is in halalas.
+
+export type MenuChoice = { id: string; name: string; price: number };
+export type MenuOption = {
+  id: string;
+  name: string;
+  min: number;
+  max: number;
+  choices: MenuChoice[];
+};
+export type MenuItem = {
+  id: string;
+  category_id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  image_url: string | null;
+  options: MenuOption[];
+};
+
+export type OrderLine = {
+  item_id: string;
+  name: string;
+  quantity: number;
+  choices: string[];
+  unit_price: number;
+  total: number;
+};
+
+export type OrderStatus = "new" | "accepted" | "ready" | "collected" | "rejected";
+export type PaymentStatus = "pending" | "paid" | "refunded" | "refund_failed";
+
+/** Turns Arabic digits, spaces and a +966 prefix into the 05xxxxxxxx form. */
+export function normalizePhone(input: string): string {
+  const digits = input
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/\D/g, "")
+    .replace(/^(?:00)?966/, "");
+  return digits.startsWith("5") ? `0${digits}` : digits;
+}
+
+export const orderInput = z
+  .object({
+    requestId: z.uuid(),
+    name: z.string().trim().min(1).max(60),
+    phone: z
+      .string()
+      .max(30)
+      .transform(normalizePhone)
+      .pipe(z.string().regex(/^05\d{8}$/)),
+    fulfilment: z.enum(["pickup", "delivery"]),
+    address: z.string().trim().max(300).optional(),
+    note: z.string().trim().max(300).optional(),
+    items: z
+      .array(
+        z.object({
+          itemId: z.uuid(),
+          quantity: z.number().int().min(1).max(20),
+          choiceIds: z.array(z.string().max(60)).max(30).default([]),
+        }),
+      )
+      .min(1)
+      .max(30),
+  })
+  .refine((o) => o.fulfilment === "pickup" || (o.address?.length ?? 0) >= 5, { path: ["address"] });
+
+export type OrderInput = z.infer<typeof orderInput>;
+
+/** An error whose code is safe to send to the customer's phone. */
+export class OrderError extends Error {
+  constructor(
+    public code: string,
+    public httpStatus = 409,
+  ) {
+    super(code);
+  }
+}
+
+/** Prices the cart from the live menu. Prices sent by the phone are never used. */
+export function priceCart(cart: OrderInput["items"], menu: MenuItem[]) {
+  const lines: OrderLine[] = cart.map((entry) => {
+    const item = menu.find((m) => m.id === entry.itemId);
+    if (!item) throw new OrderError("item_unavailable");
+
+    const wanted = new Set(entry.choiceIds);
+    const choices: MenuChoice[] = [];
+    for (const option of item.options) {
+      const picked = option.choices.filter((c) => wanted.delete(`${option.id}:${c.id}`));
+      if (picked.length < option.min || picked.length > option.max)
+        throw new OrderError("invalid_choices");
+      choices.push(...picked);
+    }
+    if (wanted.size > 0) throw new OrderError("invalid_choices");
+
+    const unit = item.price + choices.reduce((sum, c) => sum + c.price, 0);
+    return {
+      item_id: item.id,
+      name: item.name,
+      quantity: entry.quantity,
+      choices: choices.map((c) => c.name),
+      unit_price: unit,
+      total: unit * entry.quantity,
+    };
+  });
+  return { lines, subtotal: lines.reduce((sum, l) => sum + l.total, 0) };
+}
+
+/** Which states an order may come from for each cashier action. */
+export const allowedFrom: Record<Exclude<OrderStatus, "new">, OrderStatus[]> = {
+  accepted: ["new"],
+  ready: ["accepted"],
+  collected: ["ready"],
+  rejected: ["new", "accepted"],
+};
+
+export function formatSar(halalas: number): string {
+  return (halalas / 100).toFixed(2).replace(/\.00$/, "");
+}

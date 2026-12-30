@@ -1,0 +1,262 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+
+import {
+  createInvoice,
+  getInvoice,
+  isConfigured,
+  isTestMode,
+  refundInFull,
+  settledPayment,
+} from "./moyasar.server";
+import {
+  OrderError,
+  allowedFrom,
+  priceCart,
+  type MenuItem,
+  type OrderInput,
+  type OrderLine,
+  type OrderStatus,
+  type PaymentStatus,
+} from "./orders";
+
+// The generated types know these tables only after Lovable applies database/schema.sql.
+const db = supabaseAdmin as unknown as SupabaseClient;
+
+export type OrderRow = {
+  id: string;
+  order_no: number;
+  access_token: string;
+  customer_name: string;
+  customer_phone: string;
+  fulfilment: "pickup" | "delivery";
+  delivery_address: string | null;
+  note: string | null;
+  items: OrderLine[];
+  subtotal: number;
+  delivery_fee: number;
+  total: number;
+  status: OrderStatus;
+  payment_status: PaymentStatus;
+  invoice_id: string | null;
+  invoice_url: string | null;
+  payment_id: string | null;
+  ready_minutes: number | null;
+  reject_reason: string | null;
+  created_at: string;
+};
+
+type Settings = { is_open: boolean; delivery_enabled: boolean; delivery_fee: number };
+
+function must<T>(result: { data: T | null; error: { message: string } | null }): T {
+  if (result.error) throw new Error(result.error.message);
+  if (result.data === null) throw new OrderError("not_found", 404);
+  return result.data;
+}
+
+export async function loadMenu() {
+  const [settings, categories, items] = await Promise.all([
+    db.from("store_settings").select("is_open, delivery_enabled, delivery_fee").single(),
+    db.from("menu_categories").select("id, name").eq("is_active", true).order("sort"),
+    db
+      .from("menu_items")
+      .select("id, category_id, name, description, price, image_url, options")
+      .eq("is_active", true)
+      .order("sort"),
+  ]);
+  const shown = must(categories) as { id: string; name: string }[];
+  const ids = new Set(shown.map((c) => c.id));
+  return {
+    settings: must(settings) as Settings,
+    categories: shown,
+    items: (must(items) as MenuItem[]).filter((i) => ids.has(i.category_id)),
+    paymentReady: isConfigured(),
+    testMode: isTestMode(),
+  };
+}
+
+export async function placeOrder(input: OrderInput, origin: string) {
+  const existing = await db
+    .from("orders")
+    .select("*")
+    .eq("request_id", input.requestId)
+    .maybeSingle();
+  if (existing.error) throw new Error(existing.error.message);
+  let order = existing.data as OrderRow | null;
+
+  if (!order) {
+    const menu = await loadMenu();
+    if (!menu.settings.is_open) throw new OrderError("store_closed");
+    if (!menu.paymentReady) throw new OrderError("payment_unavailable", 503);
+    const delivery = input.fulfilment === "delivery";
+    if (delivery && !menu.settings.delivery_enabled) throw new OrderError("delivery_unavailable");
+
+    const since = new Date(Date.now() - 15 * 60_000).toISOString();
+    const recent = await db
+      .from("orders")
+      .select("id")
+      .eq("customer_phone", input.phone)
+      .eq("payment_status", "pending")
+      .gte("created_at", since);
+    if ((must(recent) as unknown[]).length >= 5) throw new OrderError("too_many_attempts", 429);
+
+    const { lines, subtotal } = priceCart(input.items, menu.items);
+    const fee = delivery ? menu.settings.delivery_fee : 0;
+    // Moyasar's smallest payment is 1 SAR.
+    if (subtotal + fee < 100) throw new OrderError("amount_too_small");
+    const inserted = await db
+      .from("orders")
+      .insert({
+        request_id: input.requestId,
+        customer_name: input.name,
+        customer_phone: input.phone,
+        fulfilment: input.fulfilment,
+        delivery_address: delivery ? input.address : null,
+        note: input.note || null,
+        items: lines,
+        subtotal,
+        delivery_fee: fee,
+        total: subtotal + fee,
+      })
+      .select("*")
+      .single();
+    order = must(inserted) as OrderRow;
+  }
+
+  if (!order.invoice_url) {
+    const invoice = await createInvoice({
+      amount: order.total,
+      description: `حمرة وجمرة - طلب ${order.order_no}`,
+      origin,
+      orderId: order.id,
+    });
+    must(
+      await db
+        .from("orders")
+        .update({ invoice_id: invoice.id, invoice_url: invoice.url })
+        .eq("id", order.id)
+        .select("id")
+        .single(),
+    );
+    order.invoice_url = invoice.url;
+  }
+  return { token: order.access_token, orderNo: order.order_no, paymentUrl: order.invoice_url };
+}
+
+/** Asks Moyasar whether this order was paid. What the phone or a callback claims is never trusted. */
+async function confirmPayment(order: OrderRow): Promise<{ order: OrderRow; expired: boolean }> {
+  if (order.payment_status !== "pending" || !order.invoice_id) return { order, expired: false };
+  const invoice = await getInvoice(order.invoice_id);
+  const paymentId = settledPayment(invoice, order.total);
+  if (!paymentId) {
+    return { order, expired: ["expired", "canceled", "voided"].includes(invoice.status) };
+  }
+  const updated = await db
+    .from("orders")
+    .update({ payment_status: "paid", payment_id: paymentId, paid_at: new Date().toISOString() })
+    .eq("id", order.id)
+    .eq("payment_status", "pending")
+    .select("*")
+    .maybeSingle();
+  if (updated.error) throw new Error(updated.error.message);
+  return {
+    order: (updated.data as OrderRow | null) ?? { ...order, payment_status: "paid" },
+    expired: false,
+  };
+}
+
+export async function getOrderForCustomer(token: string) {
+  const found = must(
+    await db.from("orders").select("*").eq("access_token", token).maybeSingle(),
+  ) as OrderRow;
+  const { order, expired } = await confirmPayment(found);
+  return {
+    orderNo: order.order_no,
+    status: order.status,
+    paymentStatus: order.payment_status,
+    paymentExpired: expired,
+    paymentUrl: order.payment_status === "pending" && !expired ? order.invoice_url : null,
+    fulfilment: order.fulfilment,
+    items: order.items,
+    deliveryFee: order.delivery_fee,
+    total: order.total,
+    readyMinutes: order.ready_minutes,
+    rejectReason: order.reject_reason,
+  };
+}
+
+export async function confirmByInvoice(invoiceId: string) {
+  const found = await db.from("orders").select("*").eq("invoice_id", invoiceId).maybeSingle();
+  if (found.error) throw new Error(found.error.message);
+  if (found.data) await confirmPayment(found.data as OrderRow);
+}
+
+export async function assertStaff(userId: string) {
+  const row = await db.from("staff").select("user_id").eq("user_id", userId).maybeSingle();
+  if (row.error) throw new Error(row.error.message);
+  if (!row.data) throw new Error("not_staff");
+}
+
+async function refund(order: OrderRow) {
+  let ok = false;
+  try {
+    ok = order.payment_id !== null && (await refundInFull(order.payment_id));
+  } catch (error) {
+    console.error("refund failed", order.order_no, error);
+  }
+  const payment_status = ok ? "refunded" : "refund_failed";
+  must(await db.from("orders").update({ payment_status }).eq("id", order.id).select("id").single());
+  return { refunded: ok };
+}
+
+export async function moveOrder(input: {
+  id: string;
+  to: Exclude<OrderStatus, "new">;
+  readyMinutes?: number;
+  reason?: string;
+}) {
+  const now = new Date().toISOString();
+  const changes = {
+    accepted: { accepted_at: now, ready_minutes: input.readyMinutes ?? null },
+    ready: { ready_at: now },
+    collected: { closed_at: now },
+    rejected: { closed_at: now, reject_reason: input.reason ?? null },
+  }[input.to];
+  // The state check is part of the update, so two cashiers cannot both act on one order.
+  const updated = await db
+    .from("orders")
+    .update({ status: input.to, ...changes })
+    .eq("id", input.id)
+    .eq("payment_status", "paid")
+    .in("status", allowedFrom[input.to])
+    .select("*")
+    .maybeSingle();
+  if (updated.error) throw new Error(updated.error.message);
+  if (!updated.data) throw new Error("order_changed");
+  return input.to === "rejected" ? refund(updated.data as OrderRow) : { refunded: false };
+}
+
+export async function retryRefund(id: string) {
+  const order = must(
+    await db
+      .from("orders")
+      .select("*")
+      .eq("id", id)
+      .eq("status", "rejected")
+      .in("payment_status", ["paid", "refund_failed"])
+      .maybeSingle(),
+  ) as OrderRow;
+  return refund(order);
+}
+
+export async function setStoreOpen(isOpen: boolean) {
+  must(
+    await db
+      .from("store_settings")
+      .update({ is_open: isOpen })
+      .eq("id", true)
+      .select("id")
+      .single(),
+  );
+}
