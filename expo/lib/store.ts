@@ -3,10 +3,11 @@ import * as SecureStore from "expo-secure-store";
 import { useEffect, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 
-import { getMenu, type Menu, type MenuItem } from "./api";
+import { type ApiError, type CustomerOrder, getMenu, getMyOrders, getOrder, type Menu, type MenuItem } from "./api";
 import { branches, type Branch, type Place } from "./branches";
+import { isSettled, linesOf, resolveLine, type SavedLine, type SavedOrder } from "./orders";
 
-// One small store for the menu, the cart and the last order.
+// One small store for the menu, the cart, the customer's details and their orders.
 
 export type CartLine = {
   key: string;
@@ -29,18 +30,24 @@ type State = {
   menu: Menu | null;
   menuError: string | null;
   cart: CartLine[];
-  lastOrder: string | null;
+  /** This phone's orders, newest first. */
+  orders: SavedOrder[];
+  /** False until storage has answered, so an empty list is not shown as "no orders" too early. */
+  loaded: boolean;
   customer: { name: string; phone: string };
   /** Proof from the server that `phone` was confirmed by SMS. */
   session: Session | null;
 };
 
+// Written by the first test builds, which remembered one order only.
 const LAST_ORDER = "hamrah.last-order";
+const ORDERS = "hamrah.orders";
+const KEPT_ORDERS = 40;
 const CUSTOMER = "hamrah.customer";
 const ADDRESS = "hamrah.address";
 const MENU = "hamrah.menu";
 
-let state: State = { address: null, place: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], lastOrder: null, customer: { name: "", phone: "" }, session: null };
+let state: State = { address: null, place: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], orders: [], loaded: false, customer: { name: "", phone: "" }, session: null };
 const listeners = new Set<() => void>();
 function set(next: Partial<State>) {
   state = { ...state, ...next };
@@ -72,15 +79,22 @@ export async function loadMenu() {
 }
 
 export async function loadSaved() {
-  const [order, customer, address, menu, session] = await Promise.all([...[LAST_ORDER, CUSTOMER, ADDRESS, MENU].map((key) => AsyncStorage.getItem(key)), secret.get()]);
+  const [last, orders, customer, address, menu, session] = await Promise.all([
+    ...[LAST_ORDER, ORDERS, CUSTOMER, ADDRESS, MENU].map((key) => AsyncStorage.getItem(key)),
+    secret.get(),
+  ]);
+  const saved: SavedOrder[] = orders ? JSON.parse(orders) : last ? [{ token: last, placedAt: 0, lines: null, seen: null }] : [];
   set({
-    lastOrder: order ?? null,
+    loaded: true,
+    // A notification may have opened an order before storage answered.
+    orders: newestFirst([...state.orders, ...saved.filter((o) => !state.orders.some((s) => s.token === o.token))]),
     ...(session ? { session: JSON.parse(session) as Session } : {}),
     ...(customer ? { customer: JSON.parse(customer) as State["customer"] } : {}),
     ...(address && "street" in JSON.parse(address) ? { address: JSON.parse(address) as Address } : {}),
     // Yesterday's menu shows at once while today's loads; the server prices every order anyway.
     ...(menu && !state.menu ? { menu: JSON.parse(menu) as Menu } : {}),
   });
+  void refreshOrders();
 }
 
 /** Loads the menu when a screen opens without it, such as from a deep link. */
@@ -124,9 +138,71 @@ export function clearCart() {
   set({ cart: [] });
 }
 
-export function saveOrder(token: string | null) {
-  set({ lastOrder: token });
-  void (token ? AsyncStorage.setItem(LAST_ORDER, token) : AsyncStorage.removeItem(LAST_ORDER));
+const newestFirst = (orders: SavedOrder[]) => [...orders].sort((a, b) => b.placedAt - a.placedAt).slice(0, KEPT_ORDERS);
+
+function keepOrders(orders: SavedOrder[]) {
+  const next = newestFirst(orders);
+  set({ orders: next });
+  void AsyncStorage.setItem(ORDERS, JSON.stringify(next));
+  void AsyncStorage.removeItem(LAST_ORDER);
+}
+
+/** Remembers the order just placed, with the choices it needs to be ordered again. */
+export function addOrder(token: string) {
+  if (state.orders.some((o) => o.token === token)) return;
+  const lines = state.cart.map(({ itemId, name, choiceIds, choiceNames, quantity }): SavedLine => ({ itemId, name, choiceIds, choiceNames, quantity }));
+  const address = state.service === "delivery" && state.address ? addressText(state.address) : undefined;
+  keepOrders([{ token, placedAt: Date.now(), lines, address, seen: null }, ...state.orders]);
+}
+
+/** Stores what the branch last said about an order. One that was never paid is forgotten. */
+export function sawOrder(token: string, seen: CustomerOrder) {
+  const rest = state.orders.filter((o) => o.token !== token);
+  if (seen.paymentExpired) return keepOrders(rest);
+  const known = state.orders.find((o) => o.token === token);
+  if (known && JSON.stringify(known.seen) === JSON.stringify(seen)) return;
+  const placedAt = known?.placedAt || Date.parse(seen.times?.new ?? "") || Date.now();
+  keepOrders([{ lines: null, ...known, token, placedAt, seen }, ...rest]);
+}
+
+let refreshing: Promise<void> | null = null;
+/** Asks the branch about every order that can still change, and, for a signed-in customer, about orders from other phones. */
+export function refreshOrders(): Promise<void> {
+  refreshing ??= (async () => {
+    const open = state.orders.filter((o) => !isSettled(o)).slice(0, 8);
+    const { session } = state;
+    await Promise.all([
+      ...open.map(async ({ token }) => {
+        try {
+          sawOrder(token, await getOrder(token));
+        } catch (failed) {
+          if ((failed as ApiError).code === "not_found") keepOrders(state.orders.filter((o) => o.token !== token));
+        }
+      }),
+      session && getMyOrders(session.session).then(({ orders }) => state.session === session && orders.forEach(({ token, ...seen }) => sawOrder(token, seen))).catch(() => {}),
+    ]);
+  })().finally(() => (refreshing = null));
+  return refreshing;
+}
+
+/** Puts a past order in the cart at today's prices. Returns the names of what the branch no longer sells. */
+export async function reorder(order: SavedOrder): Promise<{ added: number; missing: string[] }> {
+  if (!state.menu) await loadMenu();
+  if (!state.menu) throw new Error(state.menuError ?? "تعذّر تحميل القائمة.");
+  const { menu } = state;
+  const missing: string[] = [];
+  let added = 0;
+  for (const line of linesOf(order)) {
+    const found = resolveLine(line, menu);
+    if (!found) {
+      missing.push(line.name);
+      continue;
+    }
+    addToCart(found.item, found.choiceIds, line.quantity);
+    added++;
+  }
+  if (added && order.seen) set({ service: order.seen.fulfilment });
+  return { added, missing };
 }
 
 export function saveCustomer(customer: State["customer"]) {
@@ -144,14 +220,24 @@ const secret = {
 };
 
 export function signIn(session: Session) {
+  // Another customer's orders do not stay behind on a shared phone.
+  if (state.session && state.session.phone !== session.phone) keepOrders([]);
   set({ session });
   saveCustomer({ ...state.customer, phone: session.phone });
   void secret.set(JSON.stringify(session));
+  void refreshOrders();
 }
 
 export function signOut() {
   set({ session: null });
   void secret.remove();
+}
+
+/** Removes the customer from this phone: details, address, cart and order history. */
+export function forgetCustomer() {
+  signOut();
+  set({ customer: { name: "", phone: "" }, address: null, place: null, cart: [], orders: [] });
+  void AsyncStorage.multiRemove([CUSTOMER, ADDRESS, ORDERS, LAST_ORDER]);
 }
 
 export const choosePlace = (place: Place) => set({ place });

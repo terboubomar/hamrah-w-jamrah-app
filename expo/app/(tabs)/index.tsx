@@ -1,23 +1,25 @@
 import { useRouter } from "expo-router";
 import { useCallback, useEffect } from "react";
-import { AppState, Pressable, ScrollView, View } from "react-native";
+import { AppState, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BranchHeader } from "@/components/branch-actions";
 import { HEADER, Opening, useOpening } from "@/components/brand/opening";
-import { Icon } from "@/components/icon";
+import { ActiveOrder, ReorderButton } from "@/components/order-cards";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { branches, type Branch } from "@/lib/branches";
 import { readable } from "@/lib/layout";
-import { chooseBranch, loadMenu, signOut, useStore } from "@/lib/store";
-import { useThemeColors } from "@/lib/theme";
+import { isPast, linesOf } from "@/lib/orders";
+import { chooseBranch, loadMenu, useStore } from "@/lib/store";
+import { useOrders } from "@/lib/use-orders";
 
 export default function BranchScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const c = useThemeColors();
-  const { menu, lastOrder, session } = useStore();
+  const { menu } = useStore();
+  const { orders, active } = useOrders();
+  const last = active.length ? undefined : orders.find((o) => isPast(o) && o.seen?.status === "collected");
   const [opening, setOpening] = useOpening();
   const onOpened = useCallback(() => setOpening(false), [setOpening]);
 
@@ -40,7 +42,10 @@ export default function BranchScreen() {
   return (
     <View className="flex-1 bg-background">
       <View className="flex-1" style={{ paddingTop: insets.top + HEADER }}>
-        <ScrollView className="flex-1" contentContainerStyle={{ ...readable, padding: 20, paddingTop: 28, paddingBottom: Math.max(insets.bottom, 20), gap: 20 }}>
+        <ScrollView className="flex-1" contentContainerStyle={{ ...readable, padding: 20, paddingTop: 28, paddingBottom: 20, gap: 20 }}>
+          {active.map((order) => (
+            <ActiveOrder key={order.token} order={order} />
+          ))}
           <Text accessibilityRole="header" variant="title">
             من أي فرع تطلب؟
           </Text>
@@ -63,21 +68,14 @@ export default function BranchScreen() {
               </BranchHeader>
             </View>
           ))}
-          {menu?.signIn || session ? (
-            <View className="flex-row items-center gap-3 rounded-card bg-card p-inset">
-              <Icon name="person.circle" size={28} color={c.primary} />
-              <Text className="flex-1 font-bold" style={session ? { writingDirection: "ltr", textAlign: "right" } : undefined}>
-                {session ? session.phone : "حسابك"}
-              </Text>
-              <Pressable accessibilityRole="button" onPress={() => (session ? signOut() : router.push("/sign-in"))} className="min-h-[44px] justify-center px-2 active:opacity-50">
-                <Text className="font-bold text-primary">{session ? "تسجيل الخروج" : "تسجيل الدخول"}</Text>
-              </Pressable>
+          {last ? (
+            <View className="gap-3 rounded-card bg-card p-5">
+              <View className="gap-0.5">
+                <Text className="text-lg font-bold">طلبك السابق</Text>
+                <Text numberOfLines={2}>{linesOf(last).map((l) => (l.quantity > 1 ? `${l.quantity}× ${l.name}` : l.name)).join("، ")}</Text>
+              </View>
+              <ReorderButton order={last} />
             </View>
-          ) : null}
-          {lastOrder ? (
-            <Button variant="ghost" onPress={() => router.push({ pathname: "/order/[token]", params: { token: lastOrder } })}>
-              متابعة طلبك الأخير
-            </Button>
           ) : null}
         </ScrollView>
       </View>

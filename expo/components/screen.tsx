@@ -9,7 +9,7 @@ import { readable } from "@/lib/layout";
 import { useThemeColors } from "@/lib/theme";
 
 /** A page with a back button, a scrolling body and an optional bar fixed to the bottom. */
-export function Screen({ title, children, footer }: { title: string; children: ReactNode; footer?: ReactNode }) {
+export function Screen({ title, children, footer, onBack }: { title: string; children: ReactNode; footer?: ReactNode; onBack?: () => void }) {
   const insets = useSafeAreaInsets();
   return (
     <KeyboardAvoidingView
@@ -18,7 +18,7 @@ export function Screen({ title, children, footer }: { title: string; children: R
       style={{ paddingTop: insets.top }}
     >
       <View className="flex-row items-center px-2" style={{ minHeight: 56 }}>
-        <BackButton />
+        <BackButton onPress={onBack} />
         {title ? (
           <Text accessibilityRole="header" variant="subtitle" numberOfLines={1} className="flex-1 font-bold">
             {title}
@@ -46,14 +46,14 @@ export function BottomBar({ children }: { children: ReactNode }) {
   );
 }
 
-export function BackButton() {
+export function BackButton({ onPress }: { onPress?: () => void }) {
   const router = useRouter();
   const c = useThemeColors();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="رجوع"
-      onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+      onPress={onPress ?? (() => (router.canGoBack() ? router.back() : router.replace("/")))}
       className="h-12 w-12 items-center justify-center active:opacity-50"
     >
       {/* Arabic reads right to left, so back points right. */}

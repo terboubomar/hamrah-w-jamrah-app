@@ -1,30 +1,33 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, View } from "react-native";
+import { ActivityIndicator, AppState, BackHandler, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
 
 import { BranchHeader } from "@/components/branch-actions";
+import { OrderGrill } from "@/components/brand/order-scene";
+import { DeliveryArt, PickupArt } from "@/components/brand/service-art";
 import { Icon } from "@/components/icon";
+import { ReorderButton } from "@/components/order-cards";
 import { Screen } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { getOrder, type CustomerOrder } from "@/lib/api";
+import { clock, day, describe, isFinished, reached, steps } from "@/lib/orders";
 import { useOrderUpdates } from "@/lib/push";
-import { clearCart, sar, useStore } from "@/lib/store";
+import { clearCart, sar, sawOrder, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
-
-const finished = (o: CustomerOrder) =>
-  o.paymentExpired || o.status === "collected" || (o.status === "rejected" && o.paymentStatus === "refunded");
 
 export default function OrderScreen() {
   const { token, pay } = useLocalSearchParams<{ token: string; pay?: string }>();
   const router = useRouter();
-  const { branch } = useStore();
+  const { branch, orders } = useStore();
+  const saved = orders.find((o) => o.token === token);
   const c = useThemeColors();
-  const [order, setOrder] = useState<CustomerOrder | null>(null);
+  const [order, setOrder] = useState<CustomerOrder | null>(saved?.seen ?? null);
   const [error, setError] = useState<string | null>(null);
   const opened = useRef(false);
-  const done = order ? finished(order) : false;
+  const done = order ? isFinished(order) : false;
   const paid = order ? order.paymentStatus !== "pending" : false;
 
   const updates = useOrderUpdates(done ? null : order?.pushId);
@@ -33,6 +36,7 @@ export default function OrderScreen() {
     try {
       const next = await getOrder(token);
       setOrder(next);
+      sawOrder(token, next);
       setError(null);
     } catch (failed) {
       setError((failed as Error).message);
@@ -72,6 +76,17 @@ export default function OrderScreen() {
     if (paid && pay === "1") clearCart();
   }, [paid, pay]);
 
+  // Once paid, the cart behind this screen is empty: back goes home instead.
+  const placed = paid && pay === "1";
+  useEffect(() => {
+    if (!placed) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      router.dismissTo("/");
+      return true;
+    });
+    return () => sub.remove();
+  }, [placed, router]);
+
   if (!order)
     return (
       <Screen title="طلبك">
@@ -88,46 +103,84 @@ export default function OrderScreen() {
 
   const { title, detail } = describe(order);
   const delivery = order.fulfilment === "delivery";
-  const steps = [
-    { key: "new", label: "وصل طلبك للفرع" },
-    { key: "accepted", label: "قيد التحضير" },
-    { key: "ready", label: delivery ? "جاهز وينتظر المندوب" : "جاهز للاستلام" },
-    { key: "collected", label: delivery ? "مع المندوب" : "تم الاستلام" },
-  ] as const;
-  const reached = { new: 0, accepted: 1, ready: 2, collected: 3, rejected: -1 }[order.status];
+  const at = reached(order);
+  const over = order.status === "collected" || order.status === "rejected";
 
   return (
     <Screen
       title={`طلب رقم ${order.orderNo}`}
+      onBack={placed ? () => router.dismissTo("/") : undefined}
       footer={
         order.paymentUrl ? (
-          <Button onPress={() => void openPayment(order.paymentUrl!)}>{`ادفع ${sar(order.total)}`}</Button>
+          <Button className="min-h-[52px]" onPress={() => void openPayment(order.paymentUrl!)}>{`ادفع ${sar(order.total)}`}</Button>
         ) : order.paymentExpired ? (
-          <Button onPress={() => router.replace("/cart")}>العودة للسلة</Button>
+          <Button className="min-h-[52px]" onPress={() => router.replace("/cart")}>
+            العودة للسلة
+          </Button>
+        ) : over && saved ? (
+          <ReorderButton order={saved} variant="default" />
         ) : undefined
       }
     >
-      <View accessibilityLiveRegion="polite" className="gap-1">
-        <Text variant="title">{title}</Text>
-        {detail ? <Text className="text-muted-foreground">{detail}</Text> : null}
-        {error ? <Text className="text-destructive">{error}</Text> : null}
-      </View>
+      {at >= 2 ? (
+        <View className="flex-row items-center overflow-hidden rounded-hero bg-[#BE1E2D] p-6">
+          <View accessibilityLiveRegion="polite" className="flex-1 gap-1">
+            <Text className="text-3xl font-bold leading-[44px] text-white">{title}</Text>
+            {/* At the counter the number is all the cashier needs, so it is the biggest thing here. */}
+            {at === 2 && !delivery ? (
+              <>
+                <Text className="text-white">أعطِ الكاشير رقم الطلب</Text>
+                <Text className="self-start text-5xl font-bold leading-[68px] text-white">{order.orderNo}</Text>
+              </>
+            ) : detail ? (
+              <Text className="text-white">{detail}</Text>
+            ) : null}
+          </View>
+          {delivery ? <DeliveryArt size={124} /> : <PickupArt size={116} />}
+        </View>
+      ) : (
+        <View className="gap-3">
+          {at >= 0 ? <OrderGrill cooking={at === 1} /> : null}
+          <View accessibilityLiveRegion="polite" className="gap-1">
+            <Text className="text-3xl font-bold leading-[44px]">{title}</Text>
+            {detail ? <Text className={at === 1 ? "text-lg" : ""}>{detail}</Text> : null}
+          </View>
+        </View>
+      )}
+      {error ? (
+        <Text accessibilityRole="alert" className="font-semibold text-destructive">
+          {error}
+        </Text>
+      ) : null}
 
-      {paid && reached >= 0 ? (
-        <View className="gap-4 rounded-card bg-card p-inset">
-          {steps.map(({ key, label }, i) => (
-            <View key={key} className="flex-row items-center gap-3" accessibilityLabel={`${label}، ${i <= reached ? "تم" : "لم يتم بعد"}`} accessible>
-              <View className={`h-7 w-7 items-center justify-center rounded-full border-2 ${i <= reached ? "border-primary bg-primary" : "border-border"}`}>
-                <Text className={`text-sm font-bold ${i <= reached ? "text-primary-foreground" : "text-muted-foreground"}`}>{i < reached || order.status === "collected" ? "✓" : i + 1}</Text>
+      {at >= 0 ? (
+        <View className="rounded-card bg-card p-inset">
+          {steps(order).map(({ key, label }, i, all) => {
+            const done = i < at || order.status === "collected";
+            const time = order.times?.[key];
+            return (
+              <View key={key} className="flex-row gap-3" accessibilityLabel={`${label}، ${i <= at ? (done ? "تم" : "الآن") : "لم يتم بعد"}${time ? `، ${clock(time)}` : ""}`} accessible>
+                <View className="items-center">
+                  <View className={`h-7 w-7 items-center justify-center rounded-full border-2 ${i <= at ? "border-primary bg-primary" : "border-border"}`}>
+                    {done ? (
+                      <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
+                        <Path d="M5 12.5l4.5 4.5L19 7.5" stroke={c.primaryForeground} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+                      </Svg>
+                    ) : i === at ? (
+                      <View className="h-2.5 w-2.5 rounded-full bg-primary-foreground" />
+                    ) : null}
+                  </View>
+                  {i < all.length - 1 ? <View className={`w-0.5 flex-1 ${i < at ? "bg-primary" : "bg-border"}`} style={{ minHeight: 18 }} /> : null}
+                </View>
+                <Text className={`flex-1 ${i === at ? "font-bold" : i < at ? "" : "text-muted-foreground"}`}>{label}</Text>
+                {time ? <Text variant="caption">{clock(time)}</Text> : null}
               </View>
-              <Text className={`flex-1 ${i === reached ? "font-bold" : i < reached ? "" : "text-muted-foreground"}`}>{label}</Text>
-              {order.times?.[key] ? <Text variant="caption">{clock(order.times[key])}</Text> : null}
-            </View>
-          ))}
+            );
+          })}
         </View>
       ) : null}
 
-      {done ? null : updates.ask ? (
+      {done || order.status === "rejected" ? null : updates.ask ? (
         <View className="gap-3 rounded-card bg-card p-inset">
           <View className="flex-row items-center gap-3">
             <Icon name="bell.fill" size={24} color={c.primary} />
@@ -141,9 +194,22 @@ export default function OrderScreen() {
         <Text variant="caption">ستصلك تنبيهات طلبك، ويمكنك إغلاق التطبيق.</Text>
       ) : null}
 
+      {delivery && saved?.address ? (
+        <View className="flex-row items-center gap-3 rounded-card bg-card p-inset">
+          <Icon name="mappin.and.ellipse" size={24} color={c.primary} />
+          <View className="flex-1">
+            <Text className="font-bold">التوصيل إلى</Text>
+            <Text variant="caption">{saved.address}</Text>
+          </View>
+        </View>
+      ) : null}
+
       {paid ? (
-        <View className="rounded-card bg-card p-inset">
-          <BranchHeader branch={branch} />
+        <View className="gap-3">
+          <Text variant="subtitle">{delivery || over ? "تحتاج مساعدة؟" : "الاستلام من"}</Text>
+          <View className="rounded-card bg-card p-5">
+            <BranchHeader branch={branch} />
+          </View>
         </View>
       ) : null}
 
@@ -170,33 +236,13 @@ export default function OrderScreen() {
             <Text className="font-bold">الإجمالي</Text>
             <Text className="font-bold">{sar(order.total)}</Text>
           </View>
+          {paid && order.times?.new ? (
+            <Text variant="caption">
+              {`${order.paymentStatus === "refunded" ? "دُفع وأُعيد المبلغ" : "مدفوع"}، ${day(Date.parse(order.times.new))} ${clock(order.times.new)}`}
+            </Text>
+          ) : null}
         </View>
       </View>
     </Screen>
   );
-}
-
-const clock = (time: string | number) => new Date(time).toLocaleTimeString("ar-SA-u-nu-latn", { hour: "numeric", minute: "2-digit" });
-
-function describe(o: CustomerOrder): { title: string; detail?: string } {
-  if (o.paymentExpired) return { title: "انتهت مهلة الدفع", detail: "لم يُخصم أي مبلغ. أصنافك ما زالت في السلة." };
-  if (o.paymentStatus === "pending") return { title: "بانتظار الدفع", detail: "يصل طلبك للفرع بعد إتمام الدفع." };
-  switch (o.status) {
-    case "new":
-      return { title: "وصل طلبك للفرع", detail: "بانتظار تأكيد الفرع." };
-    case "accepted":
-      return { title: "طلبك قيد التحضير", detail: o.readyMinutes && o.times?.accepted ? `يجهز الساعة ${clock(Date.parse(o.times.accepted) + o.readyMinutes * 60_000)} تقريبًا.` : undefined };
-    case "ready":
-      return o.fulfilment === "delivery"
-        ? { title: "طلبك جاهز", detail: "بانتظار المندوب." }
-        : { title: "طلبك جاهز", detail: `أعطِ الكاشير رقم الطلب ${o.orderNo}.` };
-    case "collected":
-      if (o.fulfilment === "delivery") return { title: "طلبك مع المندوب", detail: "في الطريق إليك. بالعافية!" };
-      return { title: "بالعافية!", detail: "شكرًا لطلبك من حمرة وجمرة." };
-    case "rejected":
-      return {
-        title: "اعتذر الفرع عن طلبك",
-        detail: `${o.rejectReason ? `السبب: ${o.rejectReason}. ` : ""}${o.paymentStatus === "refunded" ? "أُعيد المبلغ إلى وسيلة الدفع." : "سنعيد المبلغ إلى وسيلة الدفع."}`,
-      };
-  }
 }

@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, {
   cancelAnimation,
@@ -32,6 +32,17 @@ export const HEADER = BODY;
 
 // The opening belongs to launching the app, not to coming back to its first screen.
 let opened = false;
+const waiting = new Set<() => void>();
+/** False while the opening still covers the screen, so the tab bar can wait for it. */
+export const useOpened = () =>
+  useSyncExternalStore(
+    (notify) => {
+      waiting.add(notify);
+      return () => waiting.delete(notify);
+    },
+    () => opened,
+    () => opened,
+  );
 export const useOpening = () => useState(!opened);
 
 /**
@@ -65,6 +76,7 @@ export function Opening({ opening, onDone }: { opening: boolean; onDone: () => v
 
   const finish = useCallback(() => {
     opened = true;
+    for (const notify of waiting) notify();
     onDone();
   }, [onDone]);
 

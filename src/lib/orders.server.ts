@@ -177,11 +177,7 @@ async function confirmPayment(order: OrderRow): Promise<{ order: OrderRow; expir
   };
 }
 
-export async function getOrderForCustomer(token: string) {
-  const found = must(
-    await db.from("orders").select("*").eq("access_token", token).maybeSingle(),
-  ) as OrderRow;
-  const { order, expired } = await confirmPayment(found);
+function customerView(order: OrderRow, expired: boolean) {
   return {
     orderNo: order.order_no,
     status: order.status,
@@ -203,6 +199,30 @@ export async function getOrderForCustomer(token: string) {
     // Named by order, not by phone number: anyone can type a number, only this phone holds the order.
     pushId: isPushReady() && order.payment_status !== "pending" ? order.id : null,
   };
+}
+
+export async function getOrderForCustomer(token: string) {
+  const found = must(
+    await db.from("orders").select("*").eq("access_token", token).maybeSingle(),
+  ) as OrderRow;
+  const { order, expired } = await confirmPayment(found);
+  return customerView(order, expired);
+}
+
+/** A customer's paid orders from any phone. Only a number confirmed by SMS opens them. */
+export async function getOrdersForSession(session: string) {
+  const phone = await sessionPhone(session);
+  if (!phone) throw new OrderError("sign_in_required", 401);
+  const found = must(
+    await db
+      .from("orders")
+      .select("*")
+      .eq("customer_phone", phone)
+      .in("payment_status", ["paid", "refunded", "refund_failed"])
+      .order("created_at", { ascending: false })
+      .limit(40),
+  ) as OrderRow[];
+  return { orders: found.map((o) => ({ token: o.access_token, ...customerView(o, false) })) };
 }
 
 export async function confirmByInvoice(invoiceId: string) {

@@ -1,4 +1,4 @@
-import { Redirect, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -14,6 +14,7 @@ import { useThemeColors } from "@/lib/theme";
 /** Step two of delivery: what the map cannot tell the driver. */
 export default function AddressDetailsScreen() {
   const router = useRouter();
+  const { from } = useLocalSearchParams<{ from?: string }>();
   const c = useThemeColors();
   const { address, branch, place } = useStore();
   const [street, setStreet] = useState(address?.street ?? "");
@@ -30,7 +31,8 @@ export default function AddressDetailsScreen() {
     setShowErrors(true);
     if (!place || streetError || buildingError) return;
     saveAddress({ place, street: street.trim(), building: building.trim(), unit: unit.trim(), landmark: landmark.trim() });
-    router.push("/menu");
+    if (from === "account") router.dismissTo("/account");
+    else router.push("/menu");
   }
 
   return (
@@ -38,7 +40,7 @@ export default function AddressDetailsScreen() {
       title="تفاصيل العنوان"
       footer={
         <Button className="min-h-[52px]" onPress={save}>
-          حفظ العنوان وعرض القائمة
+          {from === "account" ? "حفظ العنوان" : "حفظ العنوان وعرض القائمة"}
         </Button>
       }
     >

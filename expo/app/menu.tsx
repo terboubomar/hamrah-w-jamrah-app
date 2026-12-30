@@ -1,11 +1,12 @@
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, type LayoutChangeEvent, Platform, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import Animated, { FadeInDown, FadeOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon } from "@/components/icon";
+import { ActiveOrder } from "@/components/order-cards";
 import { BackButton } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
@@ -13,8 +14,10 @@ import type { MenuItem } from "@/lib/api";
 import { impact } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { useReduceMotion } from "@/lib/motion";
+import { recentPicks } from "@/lib/orders";
 import { addressText, addToCart, cartTotal, loadMenu, sar, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
+import { useOrders } from "@/lib/use-orders";
 
 export default function MenuScreen() {
   const router = useRouter();
@@ -23,6 +26,8 @@ export default function MenuScreen() {
   const still = useReduceMotion();
   const menu = useMenu();
   const { menuError, cart, branch, service, address } = useStore();
+  const { orders, active: running } = useOrders();
+  const picks = useMemo(() => (menu ? recentPicks(orders, menu) : []), [orders, menu]);
   const [refreshing, setRefreshing] = useState(false);
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -117,6 +122,26 @@ export default function MenuScreen() {
           </View>
         ) : null}
 
+        {running.length ? (
+          <View className="gap-3 pb-6">
+            {running.map((order) => (
+              <ActiveOrder key={order.token} order={order} />
+            ))}
+          </View>
+        ) : null}
+        {picks.length ? (
+          <View className="gap-3 pb-8">
+            <Text accessibilityRole="header" variant="title">
+              اطلب مجددًا
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 12 }}>
+              {picks.map(({ key, ...pick }) => (
+                <RecentCard key={key} {...pick} inCart={cart.find((l) => l.key === key)?.quantity ?? 0} />
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+
         {sections.map((section) => (
           <View key={section.id} className="gap-3 pb-8" onLayout={(e: LayoutChangeEvent) => (tops.current[section.id] = e.nativeEvent.layout.y)}>
             <Text accessibilityRole="header" variant="title">
@@ -206,6 +231,42 @@ function Notice({ text }: { text: string }) {
     <View accessibilityRole="alert" className="mb-5 rounded-card bg-muted p-inset">
       <Text className="font-semibold">{text}</Text>
     </View>
+  );
+}
+
+/** Something this customer ordered before, with the same choices, one tap from the cart. */
+function RecentCard({ item, choiceIds, choiceNames, inCart }: { item: MenuItem; choiceIds: string[]; choiceNames: string[]; inCart: number }) {
+  const c = useThemeColors();
+  const price = item.price + item.options.reduce((sum, o) => sum + o.choices.reduce((s, ch) => s + (choiceIds.includes(`${o.id}:${ch.id}`) ? ch.price : 0), 0), 0);
+  const details = choiceNames.join("، ");
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`أضف ${item.name}${details ? `، ${details}` : ""}، ${sar(price)}${inCart ? `، في السلة ${inCart}` : ""}`}
+      onPress={() => {
+        impact();
+        addToCart(item, choiceIds, 1);
+      }}
+      className="w-40 overflow-hidden rounded-card bg-card active:opacity-80"
+    >
+      <View>
+        {item.image_url ? <Image source={item.image_url} style={{ width: 160, height: 108 }} contentFit="cover" transition={150} /> : <View className="h-14" />}
+        <View className={`absolute bottom-2 end-2 h-10 w-10 items-center justify-center rounded-full ${inCart ? "bg-primary" : "bg-muted"}`}>
+          {inCart ? <Text className="font-bold text-primary-foreground">{inCart}</Text> : <Icon name="plus" size={22} color={c.primary} />}
+        </View>
+      </View>
+      <View className="flex-1 gap-0.5 p-3">
+        <Text className="font-bold" numberOfLines={2}>
+          {item.name}
+        </Text>
+        {details ? (
+          <Text variant="caption" numberOfLines={1}>
+            {details}
+          </Text>
+        ) : null}
+        <Text className="font-bold text-primary">{sar(price)}</Text>
+      </View>
+    </Pressable>
   );
 }
 

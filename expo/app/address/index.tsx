@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,6 +18,8 @@ import { useThemeColors } from "@/lib/theme";
 /** Step one of delivery: put the pin on the door. */
 export default function PinScreen() {
   const router = useRouter();
+  // "account" when the customer is editing the saved address, not ordering.
+  const { from } = useLocalSearchParams<{ from?: string }>();
   const insets = useSafeAreaInsets();
   const c = useThemeColors();
   const { address, branch, place: chosen } = useStore();
@@ -110,7 +112,7 @@ export default function PinScreen() {
             onPress={() => {
               impact();
               choosePlace(place);
-              router.push("/address/details");
+              router.push({ pathname: "/address/details", params: from ? { from } : {} });
             }}
           >
             تأكيد الموقع

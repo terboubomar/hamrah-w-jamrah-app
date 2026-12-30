@@ -34,7 +34,7 @@ export type CustomerOrder = {
   paymentExpired: boolean;
   paymentUrl: string | null;
   fulfilment: "pickup" | "delivery";
-  items: { name: string; quantity: number; choices: string[]; total: number }[];
+  items: { item_id?: string; name: string; quantity: number; choices: string[]; total: number }[];
   deliveryFee: number;
   total: number;
   readyMinutes: number | null;
@@ -106,6 +106,8 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 
 export const getMenu = () => call<Menu>("menu");
 export const getOrder = (token: string) => call<CustomerOrder>(`order/${token}`);
+/** Orders placed with the phone number that `session` proves. */
+export const getMyOrders = (session: string) => call<{ orders: (CustomerOrder & { token: string })[] }>("my-orders", { session });
 export const placeOrder = (order: NewOrder) =>
   call<{ token: string; orderNo: number; paymentUrl: string }>("orders", order);
 export const sendCode = (phone: string) => call<{ sent: true }>("sign-in/code", { phone });

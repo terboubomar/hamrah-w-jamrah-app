@@ -1,27 +1,32 @@
 import { randomUUID } from "expo-crypto";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Field } from "@/components/field";
 import { Icon } from "@/components/icon";
+import { PhoneConfirmed } from "@/components/phone-confirmed";
 import { Quantity } from "@/components/quantity";
 import { Screen } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { type ApiError, placeOrder } from "@/lib/api";
 import { pinLink } from "@/lib/branches";
-import { validPhone } from "@/lib/phone";
-import { addressText, cartTotal, loadMenu, sar, saveCustomer, saveOrder, setQuantity, signOut, useMenu, useStore } from "@/lib/store";
+import { digitsOf, validPhone } from "@/lib/phone";
+import { addOrder, addressText, cartTotal, loadMenu, sar, saveCustomer, setQuantity, signOut, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
 export default function CartScreen() {
   const router = useRouter();
+  // Named by a repeated order whose items are partly gone.
+  const { missing } = useLocalSearchParams<{ missing?: string }>();
   const menu = useMenu();
   const c = useThemeColors();
   const { cart, customer, branch, service, address, session } = useStore();
   const [name, setName] = useState(customer.name);
   const [typed, setPhone] = useState(customer.phone);
+  // A returning customer confirms their details at a glance instead of meeting a form.
+  const [known, setKnown] = useState(Boolean(customer.name) && validPhone(customer.phone));
   const [note, setNote] = useState("");
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,6 +61,7 @@ export default function CartScreen() {
   async function submit() {
     setShowErrors(true);
     setError(null);
+    if (nameError || phoneError) setKnown(false);
     if (nameError || phoneError || busy) return;
     if (delivery && !address) return router.push("/address");
     if (mustSignIn) {
@@ -78,7 +84,7 @@ export default function CartScreen() {
     try {
       const placed = await placeOrder({ requestId: request.current.id, ...order });
       saveCustomer({ name: order.name, phone });
-      saveOrder(placed.token);
+      addOrder(placed.token);
       router.push({ pathname: "/order/[token]", params: { token: placed.token, pay: "1" } });
     } catch (failed) {
       if ((failed as ApiError).code === "sign_in_required") signOut();
@@ -105,6 +111,11 @@ export default function CartScreen() {
         </View>
       }
     >
+      {missing ? (
+        <View accessibilityRole="alert" className="rounded-card bg-muted p-inset">
+          <Text className="font-semibold">{`غير متوفر الآن ولم نضفه: ${missing}`}</Text>
+        </View>
+      ) : null}
       <View className="overflow-hidden rounded-card bg-card">
         {cart.map((line, i) => (
           <View key={line.key} className={`flex-row items-center gap-3 p-inset ${i ? "border-t border-border" : ""}`}>
@@ -138,24 +149,30 @@ export default function CartScreen() {
 
       <View className="gap-4">
         <Text variant="subtitle">بياناتك</Text>
-        <Field label="الاسم" value={name} onChangeText={setName} maxLength={60} autoComplete="name" textContentType="name" error={showErrors ? nameError : null} />
-        {signIn ? (
-          session ? (
-            <View className="flex-row items-center gap-3 rounded-card bg-card p-inset">
-              <Icon name="checkmark.circle" size={24} color={c.primary} />
-              <View className="flex-1">
-                <Text className="font-bold">رقم الجوال مؤكد</Text>
-                <Text variant="caption" style={{ writingDirection: "ltr", textAlign: "right" }}>
-                  {session.phone}
-                </Text>
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="تغيير رقم الجوال" onPress={() => router.push("/sign-in")} className="min-h-[44px] justify-center px-2 active:opacity-50">
-                <Text className="font-bold text-primary">تغيير</Text>
-              </Pressable>
+        {known && !mustSignIn ? (
+          <View className="flex-row items-center gap-3 rounded-card bg-card p-inset">
+            <Icon name="person.fill" size={24} color={c.primary} />
+            <View className="flex-1">
+              <Text className="font-bold">{name}</Text>
+              <Text variant="caption" style={{ writingDirection: "ltr", textAlign: "right" }}>
+                {digitsOf(phone)}
+              </Text>
             </View>
-          ) : null
+            <Pressable accessibilityRole="button" accessibilityLabel="تغيير بياناتك" onPress={() => setKnown(false)} className="min-h-[44px] justify-center px-2 active:opacity-50">
+              <Text className="font-bold text-primary">تغيير</Text>
+            </Pressable>
+          </View>
         ) : (
-          <Field label="رقم الجوال" value={phone} onChangeText={setPhone} maxLength={20} keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" error={showErrors ? phoneError : null} />
+          <>
+            <Field label="الاسم" value={name} onChangeText={setName} maxLength={60} autoComplete="name" textContentType="name" error={showErrors ? nameError : null} />
+            {signIn ? (
+              session ? (
+                <PhoneConfirmed phone={session.phone} />
+              ) : null
+            ) : (
+              <Field label="رقم الجوال" value={phone} onChangeText={setPhone} maxLength={20} keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" error={showErrors ? phoneError : null} />
+            )}
+          </>
         )}
         <Field label="ملاحظة للفرع (اختياري)" value={note} onChangeText={setNote} maxLength={300} />
       </View>

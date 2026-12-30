@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiPublicMenuRouteImport } from './routes/api/public/menu'
 import { Route as ApiPublicMoyasarCallbackRouteImport } from './routes/api/public/moyasar-callback'
+import { Route as ApiPublicMyOrdersRouteImport } from './routes/api/public/my-orders'
 import { Route as ApiPublicOrdersRouteImport } from './routes/api/public/orders'
 import { Route as ApiPublicPaidRouteImport } from './routes/api/public/paid'
 import { Route as ApiPublicOrderTokenRouteImport } from './routes/api/public/order.$token'
@@ -34,6 +35,11 @@ const ApiPublicMoyasarCallbackRoute =
     path: '/api/public/moyasar-callback',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicMyOrdersRoute = ApiPublicMyOrdersRouteImport.update({
+  id: '/api/public/my-orders',
+  path: '/api/public/my-orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicOrdersRoute = ApiPublicOrdersRouteImport.update({
   id: '/api/public/orders',
   path: '/api/public/orders',
@@ -64,6 +70,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/public/menu': typeof ApiPublicMenuRoute
   '/api/public/moyasar-callback': typeof ApiPublicMoyasarCallbackRoute
+  '/api/public/my-orders': typeof ApiPublicMyOrdersRoute
   '/api/public/orders': typeof ApiPublicOrdersRoute
   '/api/public/paid': typeof ApiPublicPaidRoute
   '/api/public/order/$token': typeof ApiPublicOrderTokenRoute
@@ -74,6 +81,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/public/menu': typeof ApiPublicMenuRoute
   '/api/public/moyasar-callback': typeof ApiPublicMoyasarCallbackRoute
+  '/api/public/my-orders': typeof ApiPublicMyOrdersRoute
   '/api/public/orders': typeof ApiPublicOrdersRoute
   '/api/public/paid': typeof ApiPublicPaidRoute
   '/api/public/order/$token': typeof ApiPublicOrderTokenRoute
@@ -85,6 +93,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/api/public/menu': typeof ApiPublicMenuRoute
   '/api/public/moyasar-callback': typeof ApiPublicMoyasarCallbackRoute
+  '/api/public/my-orders': typeof ApiPublicMyOrdersRoute
   '/api/public/orders': typeof ApiPublicOrdersRoute
   '/api/public/paid': typeof ApiPublicPaidRoute
   '/api/public/order/$token': typeof ApiPublicOrderTokenRoute
@@ -97,6 +106,7 @@ export interface FileRouteTypes {
     | '/'
     | '/api/public/menu'
     | '/api/public/moyasar-callback'
+    | '/api/public/my-orders'
     | '/api/public/orders'
     | '/api/public/paid'
     | '/api/public/order/$token'
@@ -107,6 +117,7 @@ export interface FileRouteTypes {
     | '/'
     | '/api/public/menu'
     | '/api/public/moyasar-callback'
+    | '/api/public/my-orders'
     | '/api/public/orders'
     | '/api/public/paid'
     | '/api/public/order/$token'
@@ -117,6 +128,7 @@ export interface FileRouteTypes {
     | '/'
     | '/api/public/menu'
     | '/api/public/moyasar-callback'
+    | '/api/public/my-orders'
     | '/api/public/orders'
     | '/api/public/paid'
     | '/api/public/order/$token'
@@ -128,6 +140,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiPublicMenuRoute: typeof ApiPublicMenuRoute
   ApiPublicMoyasarCallbackRoute: typeof ApiPublicMoyasarCallbackRoute
+  ApiPublicMyOrdersRoute: typeof ApiPublicMyOrdersRoute
   ApiPublicOrdersRoute: typeof ApiPublicOrdersRoute
   ApiPublicPaidRoute: typeof ApiPublicPaidRoute
   ApiPublicOrderTokenRoute: typeof ApiPublicOrderTokenRoute
@@ -156,6 +169,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/moyasar-callback'
       fullPath: '/api/public/moyasar-callback'
       preLoaderRoute: typeof ApiPublicMoyasarCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/my-orders': {
+      id: '/api/public/my-orders'
+      path: '/api/public/my-orders'
+      fullPath: '/api/public/my-orders'
+      preLoaderRoute: typeof ApiPublicMyOrdersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/orders': {
@@ -200,6 +220,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiPublicMenuRoute: ApiPublicMenuRoute,
   ApiPublicMoyasarCallbackRoute: ApiPublicMoyasarCallbackRoute,
+  ApiPublicMyOrdersRoute: ApiPublicMyOrdersRoute,
   ApiPublicOrdersRoute: ApiPublicOrdersRoute,
   ApiPublicPaidRoute: ApiPublicPaidRoute,
   ApiPublicOrderTokenRoute: ApiPublicOrderTokenRoute,
