@@ -5,6 +5,7 @@ import { Pressable, View } from "react-native";
 
 import { Field } from "@/components/field";
 import { Icon } from "@/components/icon";
+import { ItemShelf } from "@/components/item-shelf";
 import { PhoneConfirmed } from "@/components/phone-confirmed";
 import { Quantity } from "@/components/quantity";
 import { Screen } from "@/components/screen";
@@ -12,6 +13,7 @@ import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { type ApiError, placeOrder } from "@/lib/api";
 import { pinLink } from "@/lib/branches";
+import { sectionPicks, SIDES } from "@/lib/orders";
 import { digitsOf, validPhone } from "@/lib/phone";
 import { addOrder, addressText, cartTotal, loadMenu, sar, saveCustomer, setQuantity, signOut, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
@@ -48,6 +50,9 @@ export default function CartScreen() {
   const signIn = menu?.signIn ?? false;
   const phone = signIn && session ? session.phone : typed;
   const mustSignIn = signIn && !session;
+
+  // Only what one tap can add, and not what is already here.
+  const sides = sectionPicks(menu, SIDES).filter(({ item }) => item.options.every((o) => o.min === 0) && !cart.some((l) => l.itemId === item.id));
 
   const deliveryOn = menu?.settings.delivery_enabled ?? false;
   const delivery = deliveryOn && service === "delivery";
@@ -132,6 +137,8 @@ export default function CartScreen() {
       <Button variant="tinted" onPress={() => router.dismissTo("/menu")}>
         أضف أصنافًا أخرى
       </Button>
+
+      {sides.length ? <ItemShelf title="أضف مع طلبك" picks={sides} /> : null}
 
       <View className="gap-3">
         <Text variant="subtitle">{delivery ? "التوصيل" : "الاستلام"}</Text>

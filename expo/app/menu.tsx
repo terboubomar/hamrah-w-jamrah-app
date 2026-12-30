@@ -2,10 +2,11 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, type LayoutChangeEvent, Platform, Pressable, RefreshControl, ScrollView, View } from "react-native";
-import Animated, { FadeInDown, FadeOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { CartBar } from "@/components/cart-bar";
 import { Icon } from "@/components/icon";
+import { ItemShelf } from "@/components/item-shelf";
 import { ActiveOrder } from "@/components/order-cards";
 import { BackButton } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
@@ -15,7 +16,7 @@ import { impact } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { useReduceMotion } from "@/lib/motion";
 import { recentPicks } from "@/lib/orders";
-import { addressText, addToCart, cartTotal, loadMenu, sar, useMenu, useStore } from "@/lib/store";
+import { addressText, addToCart, loadMenu, sar, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 import { useOrders } from "@/lib/use-orders";
 
@@ -38,7 +39,6 @@ export default function MenuScreen() {
   const sections = (menu?.categories ?? [])
     .map((category) => ({ ...category, items: menu!.items.filter((i) => i.category_id === category.id) }))
     .filter((s) => s.items.length > 0);
-  const count = cart.reduce((sum, l) => sum + l.quantity, 0);
 
   // The category bar follows the scroll; a tap on it scrolls, and the bar waits until that scroll has ended.
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -130,15 +130,8 @@ export default function MenuScreen() {
           </View>
         ) : null}
         {picks.length ? (
-          <View className="gap-3 pb-8">
-            <Text accessibilityRole="header" variant="title">
-              اطلب مجددًا
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 12 }}>
-              {picks.map(({ key, ...pick }) => (
-                <RecentCard key={key} {...pick} inCart={cart.find((l) => l.key === key)?.quantity ?? 0} />
-              ))}
-            </ScrollView>
+          <View className="pb-8">
+            <ItemShelf title="اطلب مجددًا" picks={picks} />
           </View>
         ) : null}
 
@@ -154,27 +147,7 @@ export default function MenuScreen() {
         ))}
       </ScrollView>
 
-      {count > 0 ? (
-        <Animated.View
-          entering={still ? undefined : FadeInDown.duration(260)}
-          exiting={still ? undefined : FadeOutDown.duration(160)}
-          style={{ backgroundColor: c.background, paddingHorizontal: 20, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 12) }}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`عرض السلة، ${count} أصناف، ${sar(cartTotal(cart))}`}
-            onPress={() => router.push("/cart")}
-            className="min-h-[56px] flex-row items-center gap-3 rounded-card bg-primary px-4 active:bg-primary/90"
-            style={readable}
-          >
-            <View className="h-8 min-w-[32px] items-center justify-center rounded-full bg-primary-foreground px-2">
-              <Text className="font-bold text-primary">{count}</Text>
-            </View>
-            <Text className="flex-1 text-lg font-bold text-primary-foreground">عرض السلة</Text>
-            <Text className="text-lg font-bold text-primary-foreground">{sar(cartTotal(cart))}</Text>
-          </Pressable>
-        </Animated.View>
-      ) : null}
+      <CartBar inset={insets.bottom} />
     </View>
   );
 }
@@ -231,42 +204,6 @@ function Notice({ text }: { text: string }) {
     <View accessibilityRole="alert" className="mb-5 rounded-card bg-muted p-inset">
       <Text className="font-semibold">{text}</Text>
     </View>
-  );
-}
-
-/** Something this customer ordered before, with the same choices, one tap from the cart. */
-function RecentCard({ item, choiceIds, choiceNames, inCart }: { item: MenuItem; choiceIds: string[]; choiceNames: string[]; inCart: number }) {
-  const c = useThemeColors();
-  const price = item.price + item.options.reduce((sum, o) => sum + o.choices.reduce((s, ch) => s + (choiceIds.includes(`${o.id}:${ch.id}`) ? ch.price : 0), 0), 0);
-  const details = choiceNames.join("، ");
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`أضف ${item.name}${details ? `، ${details}` : ""}، ${sar(price)}${inCart ? `، في السلة ${inCart}` : ""}`}
-      onPress={() => {
-        impact();
-        addToCart(item, choiceIds, 1);
-      }}
-      className="w-40 overflow-hidden rounded-card bg-card active:opacity-80"
-    >
-      <View>
-        {item.image_url ? <Image source={item.image_url} style={{ width: 160, height: 108 }} contentFit="cover" transition={150} /> : <View className="h-14" />}
-        <View className={`absolute bottom-2 end-2 h-10 w-10 items-center justify-center rounded-full ${inCart ? "bg-primary" : "bg-muted"}`}>
-          {inCart ? <Text className="font-bold text-primary-foreground">{inCart}</Text> : <Icon name="plus" size={22} color={c.primary} />}
-        </View>
-      </View>
-      <View className="flex-1 gap-0.5 p-3">
-        <Text className="font-bold" numberOfLines={2}>
-          {item.name}
-        </Text>
-        {details ? (
-          <Text variant="caption" numberOfLines={1}>
-            {details}
-          </Text>
-        ) : null}
-        <Text className="font-bold text-primary">{sar(price)}</Text>
-      </View>
-    </Pressable>
   );
 }
 

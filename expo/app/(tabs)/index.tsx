@@ -5,12 +5,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BranchHeader } from "@/components/branch-actions";
 import { HEADER, Opening, useOpening } from "@/components/brand/opening";
+import { CartBar } from "@/components/cart-bar";
+import { ItemShelf } from "@/components/item-shelf";
 import { ActiveOrder, ReorderButton } from "@/components/order-cards";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { branches, type Branch } from "@/lib/branches";
 import { readable } from "@/lib/layout";
-import { isPast, linesOf } from "@/lib/orders";
+import { isPast, linesOf, OFFERS, sectionPicks } from "@/lib/orders";
 import { chooseBranch, loadMenu, useStore } from "@/lib/store";
 import { useOrders } from "@/lib/use-orders";
 
@@ -32,6 +34,7 @@ export default function BranchScreen() {
     return () => sub.remove();
   }, []);
 
+  const offers = sectionPicks(menu, OFFERS);
   const closed = menu ? !menu.settings.is_open : false;
 
   function pick(branch: Branch) {
@@ -77,7 +80,9 @@ export default function BranchScreen() {
               <ReorderButton order={last} />
             </View>
           ) : null}
+          {offers.length ? <ItemShelf title="عروضنا" picks={offers} wide /> : null}
         </ScrollView>
+        <CartBar />
       </View>
       <Opening opening={opening} onDone={onOpened} />
     </View>

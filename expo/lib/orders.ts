@@ -63,6 +63,16 @@ export function recentPicks(orders: SavedOrder[], menu: Menu, most = 8) {
   return [...picks].map(([key, pick]) => ({ key, ...pick }));
 }
 
+// shortcut: matched by section name, so renaming one on the menu hides its shelf; mark sections in the database when the cashier can edit the menu.
+export const OFFERS = ["عروضنا"];
+export const SIDES = ["المقبلات", "المشروبات"];
+
+/** The items of the named menu sections, as they come with nothing chosen. */
+export function sectionPicks(menu: Menu | null, names: string[]) {
+  const ids = menu?.categories.filter((category) => names.includes(category.name)).map((category) => category.id) ?? [];
+  return menu?.items.filter((item) => ids.includes(item.category_id)).map((item) => ({ key: item.id, item, choiceIds: [], choiceNames: [] })) ?? [];
+}
+
 export const clock = (time: string | number) => new Date(time).toLocaleTimeString("ar-SA-u-nu-latn", { hour: "numeric", minute: "2-digit" });
 
 /** "اليوم", "أمس" or the date, in the Gregorian calendar the receipts use. */

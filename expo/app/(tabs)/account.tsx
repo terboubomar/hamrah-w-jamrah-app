@@ -1,7 +1,7 @@
 import { useRouter } from "expo-router";
 import type { SFSymbol } from "expo-symbols";
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CreateAccount } from "@/components/create-account";
@@ -12,6 +12,7 @@ import { Text } from "@/components/ui/Text";
 import { readable } from "@/lib/layout";
 import { isPast } from "@/lib/orders";
 import { digitsOf, validPhone } from "@/lib/phone";
+import { setOffers } from "@/lib/push";
 import { addressText, forgetCustomer, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 import { useOrders } from "@/lib/use-orders";
@@ -20,8 +21,10 @@ export default function AccountScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const menu = useMenu();
-  const { customer, session, address } = useStore();
+  const { customer, session, address, offers } = useStore();
   const { orders, active, loaded } = useOrders();
+  const c = useThemeColors();
+  const [refused, setRefused] = useState(false);
   const [asking, setAsking] = useState(false);
   const phone = digitsOf(session?.phone ?? customer.phone);
   const past = orders.filter(isPast);
@@ -56,6 +59,23 @@ export default function AccountScreen() {
                 onPress={() => router.push("/profile")}
               />
               <Row icon="mappin.and.ellipse" label="عنوان التوصيل" detail={address ? addressText(address) : "أضف عنوانك"} line onPress={() => router.push({ pathname: "/address", params: { from: "account" } })} />
+              <View className="min-h-[72px] flex-row items-center gap-4 border-t border-border px-inset py-3">
+                <Icon name="bell.fill" size={24} color={c.primary} />
+                <View className="flex-1">
+                  <Text className="font-bold">عروض وأخبار</Text>
+                  <Text variant="caption">{refused ? "الإشعارات متوقفة. فعّلها من إعدادات الجهاز." : "إشعارات بعروض حمرة وجمرة"}</Text>
+                </View>
+                {/* The browser draws the knob outside its track in right-to-left, and in teal. */}
+                <View {...(Platform.OS === "web" ? { dir: "ltr" } : null)}>
+                  <Switch
+                    accessibilityLabel="إشعارات العروض والأخبار"
+                    value={offers}
+                    onValueChange={(on) => void setOffers(on).then((done) => setRefused(!done))}
+                    trackColor={{ true: c.primary }}
+                    {...(Platform.OS === "web" ? { activeThumbColor: "#FFFFFF" } : null)}
+                  />
+                </View>
+              </View>
             </View>
 
             <View className="gap-3">
@@ -108,6 +128,7 @@ export default function AccountScreen() {
                   <Button
                     className="flex-1"
                     onPress={() => {
+                      void setOffers(false);
                       forgetCustomer();
                       setAsking(false);
                     }}

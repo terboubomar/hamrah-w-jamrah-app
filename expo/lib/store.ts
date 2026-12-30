@@ -35,6 +35,8 @@ type State = {
   /** False until storage has answered, so an empty list is not shown as "no orders" too early. */
   loaded: boolean;
   customer: { name: string; phone: string };
+  /** The customer agreed to receive offers. */
+  offers: boolean;
   /** Proof from the server that `phone` was confirmed by SMS. */
   session: Session | null;
 };
@@ -42,12 +44,13 @@ type State = {
 // Written by the first test builds, which remembered one order only.
 const LAST_ORDER = "hamrah.last-order";
 const ORDERS = "hamrah.orders";
+const OFFERS = "hamrah.offers";
 const KEPT_ORDERS = 40;
 const CUSTOMER = "hamrah.customer";
 const ADDRESS = "hamrah.address";
 const MENU = "hamrah.menu";
 
-let state: State = { address: null, place: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], orders: [], loaded: false, customer: { name: "", phone: "" }, session: null };
+let state: State = { address: null, place: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], orders: [], loaded: false, customer: { name: "", phone: "" }, offers: false, session: null };
 const listeners = new Set<() => void>();
 function set(next: Partial<State>) {
   state = { ...state, ...next };
@@ -79,13 +82,14 @@ export async function loadMenu() {
 }
 
 export async function loadSaved() {
-  const [last, orders, customer, address, menu, session] = await Promise.all([
-    ...[LAST_ORDER, ORDERS, CUSTOMER, ADDRESS, MENU].map((key) => AsyncStorage.getItem(key)),
+  const [last, orders, customer, address, menu, offers, session] = await Promise.all([
+    ...[LAST_ORDER, ORDERS, CUSTOMER, ADDRESS, MENU, OFFERS].map((key) => AsyncStorage.getItem(key)),
     secret.get(),
   ]);
   const saved: SavedOrder[] = orders ? JSON.parse(orders) : last ? [{ token: last, placedAt: 0, lines: null, seen: null }] : [];
   set({
     loaded: true,
+    offers: offers === "1",
     // A notification may have opened an order before storage answered.
     orders: newestFirst([...state.orders, ...saved.filter((o) => !state.orders.some((s) => s.token === o.token))]),
     ...(session ? { session: JSON.parse(session) as Session } : {}),
@@ -203,6 +207,11 @@ export async function reorder(order: SavedOrder): Promise<{ added: number; missi
   }
   if (added && order.seen) set({ service: order.seen.fulfilment });
   return { added, missing };
+}
+
+export function saveOffers(offers: boolean) {
+  set({ offers });
+  void AsyncStorage.setItem(OFFERS, offers ? "1" : "0");
 }
 
 export function saveCustomer(customer: State["customer"]) {
