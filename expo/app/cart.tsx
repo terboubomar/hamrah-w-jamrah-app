@@ -1,17 +1,17 @@
 import { randomUUID } from "expo-crypto";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import { Pressable, View, type TextInputProps } from "react-native";
+import { Pressable, View } from "react-native";
 
+import { Field } from "@/components/field";
 import { Icon } from "@/components/icon";
 import { Quantity } from "@/components/quantity";
 import { Screen } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
 import { Text } from "@/components/ui/Text";
 import { placeOrder } from "@/lib/api";
 import { pinLink } from "@/lib/branches";
-import { cartTotal, loadMenu, sar, saveCustomer, saveOrder, setQuantity, useMenu, useStore } from "@/lib/store";
+import { addressText, cartTotal, loadMenu, sar, saveCustomer, saveOrder, setQuantity, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
 // Same rule as the server: Saudi mobile, Arabic or Western digits, with or without +966.
@@ -62,7 +62,7 @@ export default function CartScreen() {
       phone,
       fulfilment: delivery ? ("delivery" as const) : ("pickup" as const),
       // The driver opens the link; the cashier reads the words.
-      address: delivery && address ? [address.details, address.place && pinLink(address.place)].filter(Boolean).join("\n") : undefined,
+      address: delivery && address ? `${addressText(address)}\n${pinLink(address.place)}` : undefined,
       note: note.trim() || undefined,
       items: cart.map((l) => ({ itemId: l.itemId, quantity: l.quantity, choiceIds: l.choiceIds })),
     };
@@ -120,7 +120,7 @@ export default function CartScreen() {
           <Icon name={delivery ? "bicycle" : "bag.fill"} size={24} color={c.primary} />
           <View className="flex-1">
             <Text className="font-bold">{delivery ? "توصيل إلى عنوانك" : "استلام من الفرع"}</Text>
-            <Text variant="caption">{delivery ? (address?.details ?? "أضف عنوان التوصيل") : `${branch.name}، ${branch.address}`}</Text>
+            <Text variant="caption">{delivery ? (address ? addressText(address) : "أضف عنوان التوصيل") : `${branch.name}، ${branch.address}`}</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel={delivery ? "تغيير عنوان التوصيل" : "تغيير طريقة الاستلام"} onPress={() => router.dismissTo(delivery ? "/address" : "/service")} className="min-h-[44px] justify-center px-2 active:opacity-50">
             <Text className="font-bold text-primary">تغيير</Text>
@@ -136,7 +136,12 @@ export default function CartScreen() {
       </View>
 
       <View className="gap-1">
-        {fee > 0 ? <Row label="رسوم التوصيل" value={sar(fee)} /> : null}
+        {fee > 0 ? (
+          <>
+            <Row label="الأصناف" value={sar(cartTotal(cart))} />
+            <Row label="رسوم التوصيل" value={sar(fee)} />
+          </>
+        ) : null}
         <Row label="الإجمالي" value={sar(total)} bold />
       </View>
     </Screen>
@@ -148,20 +153,6 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
     <View className="flex-row justify-between">
       <Text className={bold ? "text-lg font-bold" : ""}>{label}</Text>
       <Text className={bold ? "text-lg font-bold" : ""}>{value}</Text>
-    </View>
-  );
-}
-
-function Field({ label, error, ...input }: TextInputProps & { label: string; error?: string | null }) {
-  return (
-    <View className="gap-1.5">
-      <Text className="font-semibold">{label}</Text>
-      <Input accessibilityLabel={label} {...input} className="bg-card" style={{ fontFamily: "Cairo_400Regular", textAlign: "right" }} />
-      {error ? (
-        <Text accessibilityRole="alert" className="text-sm text-destructive">
-          {error}
-        </Text>
-      ) : null}
     </View>
   );
 }

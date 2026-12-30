@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, type LayoutChangeEvent, Platform, Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { FlatList, type LayoutChangeEvent, Platform, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import Animated, { FadeInDown, FadeOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -13,7 +13,7 @@ import type { MenuItem } from "@/lib/api";
 import { impact } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { useReduceMotion } from "@/lib/motion";
-import { addToCart, cartTotal, loadMenu, sar, useMenu, useStore } from "@/lib/store";
+import { addressText, addToCart, cartTotal, loadMenu, sar, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
 export default function MenuScreen() {
@@ -70,7 +70,7 @@ export default function MenuScreen() {
             <View className="flex-1">
               <Text className="font-bold">{service === "delivery" ? "توصيل" : "استلام من الفرع"}</Text>
               <Text variant="caption" numberOfLines={1}>
-                {service === "delivery" && address ? address.details : branch.name}
+                {service === "delivery" && address ? addressText(address) : branch.name}
               </Text>
             </View>
             <Text className="px-3 font-bold text-primary">تغيير</Text>
@@ -90,7 +90,20 @@ export default function MenuScreen() {
         {menu?.testMode ? <Notice text="وضع تجريبي: الدفع بالبطاقات التجريبية فقط، ولن يُجهّز أي طلب." /> : null}
         {menu && !menu.settings.is_open ? <Notice text="الفرع لا يستقبل الطلبات الآن. يمكنك تصفح القائمة." /> : null}
 
-        {!menu && !menuError ? <ActivityIndicator color={c.primary} style={{ marginTop: 64 }} /> : null}
+        {!menu && !menuError ? (
+          <View accessibilityLabel="جارٍ تحميل القائمة" className="gap-3">
+            <View className="mb-1 h-7 w-32 rounded-control bg-muted" />
+            {[0, 1, 2, 3, 4].map((i) => (
+              <View key={i} className="flex-row overflow-hidden rounded-card bg-card">
+                <View className="flex-1 justify-center gap-3 p-inset">
+                  <View className="h-4 w-3/5 rounded-full bg-muted" />
+                  <View className="h-3 w-4/5 rounded-full bg-muted" />
+                </View>
+                <View className="h-32 w-32 bg-muted" />
+              </View>
+            ))}
+          </View>
+        ) : null}
         {!menu && menuError ? (
           <View className="items-center gap-4 py-16">
             <Text className="text-center">{menuError}</Text>
@@ -212,9 +225,9 @@ function ItemCard({ item, inCart }: { item: MenuItem; inCart: number }) {
               {item.description}
             </Text>
           ) : null}
-          <View className="mt-1 flex-row items-baseline gap-3">
+          <View className="mt-1 flex-row flex-wrap items-baseline gap-x-3">
             <Text className="font-bold text-primary">{sar(item.price)}</Text>
-            {item.calories ? <Text variant="caption">{`${item.calories} سعرة`}</Text> : null}
+            {item.calories ? <Text variant="caption">{`${item.calories}\u00A0سعرة`}</Text> : null}
           </View>
         </View>
         {item.image_url ? <Image source={item.image_url} style={{ width: 128, minHeight: 128 }} contentFit="cover" transition={150} /> : null}

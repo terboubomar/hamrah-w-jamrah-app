@@ -2,8 +2,9 @@
 const PROJECT = "a197e743-4db2-4ab9-8761-d7f9b2e2dd7f";
 const BASE =
   process.env.EXPO_PUBLIC_API_URL ??
-  // Test builds use the latest synced code; store builds use the published website.
-  `https://project--${PROJECT}${__DEV__ ? "-dev" : ""}.lovable.app`;
+  // Lovable's always-on address for the latest synced code. The published address (without "-dev") answers 404 until
+  // the website is published: switch to it before the store release.
+  `https://project--${PROJECT}-dev.lovable.app`;
 
 export type MenuChoice = { id: string; name: string; price: number };
 export type MenuOption = { id: string; name: string; min: number; max: number; choices: MenuChoice[] };

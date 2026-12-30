@@ -16,9 +16,11 @@ export type CartLine = {
   quantity: number;
 };
 export type Service = "pickup" | "delivery";
-export type Address = { details: string; place: Place | null };
+export type Address = { place: Place; street: string; building: string; unit: string; landmark: string };
 type State = {
   address: Address | null;
+  /** The pin just confirmed on the map, before its details are saved. */
+  place: Place | null;
   branch: Branch;
   service: Service;
   menu: Menu | null;
@@ -31,8 +33,9 @@ type State = {
 const LAST_ORDER = "hamrah.last-order";
 const CUSTOMER = "hamrah.customer";
 const ADDRESS = "hamrah.address";
+const MENU = "hamrah.menu";
 
-let state: State = { address: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], lastOrder: null, customer: { name: "", phone: "" } };
+let state: State = { address: null, place: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], lastOrder: null, customer: { name: "", phone: "" } };
 const listeners = new Set<() => void>();
 function set(next: Partial<State>) {
   state = { ...state, ...next };
@@ -55,18 +58,22 @@ export const chooseService = (service: Service) => set({ service });
 
 export async function loadMenu() {
   try {
-    set({ menu: await getMenu(), menuError: null });
+    const menu = await getMenu();
+    set({ menu, menuError: null });
+    void AsyncStorage.setItem(MENU, JSON.stringify(menu));
   } catch (error) {
     set({ menuError: (error as Error).message });
   }
 }
 
 export async function loadSaved() {
-  const [order, customer, address] = await Promise.all([LAST_ORDER, CUSTOMER, ADDRESS].map((key) => AsyncStorage.getItem(key)));
+  const [order, customer, address, menu] = await Promise.all([LAST_ORDER, CUSTOMER, ADDRESS, MENU].map((key) => AsyncStorage.getItem(key)));
   set({
     lastOrder: order,
     ...(customer ? { customer: JSON.parse(customer) as State["customer"] } : {}),
-    ...(address ? { address: JSON.parse(address) as Address } : {}),
+    ...(address && "street" in JSON.parse(address) ? { address: JSON.parse(address) as Address } : {}),
+    // Yesterday's menu shows at once while today's loads; the server prices every order anyway.
+    ...(menu && !state.menu ? { menu: JSON.parse(menu) as Menu } : {}),
   });
 }
 
@@ -120,6 +127,9 @@ export function saveCustomer(customer: State["customer"]) {
   set({ customer });
   void AsyncStorage.setItem(CUSTOMER, JSON.stringify(customer));
 }
+
+export const choosePlace = (place: Place) => set({ place });
+export const addressText = (a: Address) => [a.street, /^[\d٠-٩]+$/.test(a.building) ? `منزل ${a.building}` : a.building, a.unit, a.landmark].filter(Boolean).join("، ");
 
 export function saveAddress(address: Address) {
   set({ address });
