@@ -26,16 +26,15 @@ const HOLD_UNTIL = 1900;
 const FAST = 9;
 const SLOW = 0.55;
 
-const LOGO_SETTLED = 124;
-const BODY = 176;
+const LOGO_SETTLED = 122;
 
-// The opening belongs to launching the app, not to coming back to the menu.
+// The opening belongs to launching the app, not to coming back to its first screen.
 let opened = false;
 export const useOpening = () => useState(!opened);
 
 /**
- * The top of the menu. At launch it fills the screen: the skewer sweeps in from the right, lights the charcoal as it
- * passes and leaves the logo in its wake. Then the same scene shrinks into the header, still turning.
+ * The top of the first screen. At launch it fills it: the skewer sweeps in from the right, lights the charcoal as it
+ * passes and leaves the logo in its wake. Then the scene draws up, still turning, and the branches rise under it.
  */
 export function Opening({ opening, onDone, scrollY }: { opening: boolean; onDone: () => void; scrollY: SharedValue<number> }) {
   const { width, height } = useWindowDimensions();
@@ -49,7 +48,17 @@ export function Opening({ opening, onDone, scrollY }: { opening: boolean; onDone
   const turn = useSharedValue(0);
   const speed = useSharedValue(animate ? FAST : SLOW);
   const waited = useSharedValue(0);
-  const settledHeight = insets.top + BODY;
+
+  // Drawn at the opening size and scaled down, so it stays sharp at both ends.
+  const grillWidth = Math.min(width * 1.18, 720);
+  const grillHeight = grillWidth * GRILL_RATIO;
+  const logoWidth = Math.min(width * 0.62, 320);
+  const logoHeight = logoWidth * LOGO_RATIO;
+  const grillScale = Math.min(width * 0.94, 440) / grillWidth;
+  const logoScale = LOGO_SETTLED / logoWidth;
+  const logoTop = insets.top + 14;
+  const grillTop = logoTop + LOGO_SETTLED * LOGO_RATIO - 2;
+  const settledHeight = grillTop + grillHeight * grillScale;
 
   const finish = useCallback(() => {
     opened = true;
@@ -106,28 +115,17 @@ export function Opening({ opening, onDone, scrollY }: { opening: boolean; onDone
     }, [frame, still]),
   );
 
-  // Drawn at the opening size and scaled down, so it stays sharp at both ends.
-  const grillWidth = Math.min(width * 1.18, 720);
-  const grillHeight = grillWidth * GRILL_RATIO;
-  const logoWidth = Math.min(width * 0.62, 320);
-  const logoHeight = logoWidth * LOGO_RATIO;
-  const column = Math.min(width, 640);
-  const grillScale = Math.min(width * 0.66, 360) / grillWidth;
-  const logoScale = LOGO_SETTLED / logoWidth;
-  const middle = insets.top + BODY / 2;
-
   const box = useAnimatedStyle(() => ({ height: interpolate(settle.value, [0, 1], [height, settledHeight]) }));
   const grillStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: (1 - arrive.value) * (width / 2 + grillWidth / 2) + settle.value * -(column / 2 - (grillWidth * grillScale) / 2 + grillWidth * grillScale * 0.2) },
-      { translateY: interpolate(settle.value, [0, 1], [height * 0.68, middle + 4]) - grillHeight / 2 },
+      { translateX: (1 - arrive.value) * (width / 2 + grillWidth / 2) },
+      { translateY: interpolate(settle.value, [0, 1], [height * 0.68, grillTop + (grillHeight * grillScale) / 2]) - grillHeight / 2 },
       { scale: interpolate(settle.value, [0, 1], [1, grillScale]) },
     ],
   }));
   const logoStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: settle.value * (column / 2 - 20 - LOGO_SETTLED / 2) },
-      { translateY: interpolate(settle.value, [0, 1], [height * 0.31, middle]) - logoHeight / 2 },
+      { translateY: interpolate(settle.value, [0, 1], [height * 0.31, logoTop + (LOGO_SETTLED * LOGO_RATIO) / 2]) - logoHeight / 2 },
       { scale: interpolate(settle.value, [0, 1], [1, logoScale]) },
     ],
   }));

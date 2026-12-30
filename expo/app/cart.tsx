@@ -1,9 +1,9 @@
 import { randomUUID } from "expo-crypto";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import { View, type TextInputProps } from "react-native";
+import { Pressable, View, type TextInputProps } from "react-native";
 
-import { SegmentedControl } from "@/components/native";
+import { Icon } from "@/components/icon";
 import { Quantity } from "@/components/quantity";
 import { Screen } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/Input";
 import { Text } from "@/components/ui/Text";
 import { placeOrder } from "@/lib/api";
 import { cartTotal, loadMenu, sar, saveCustomer, saveOrder, setQuantity, useMenu, useStore } from "@/lib/store";
+import { useThemeColors } from "@/lib/theme";
 
 // Same rule as the server: Saudi mobile, Arabic or Western digits, with or without +966.
 const validPhone = (value: string) =>
@@ -19,12 +20,12 @@ const validPhone = (value: string) =>
 export default function CartScreen() {
   const router = useRouter();
   const menu = useMenu();
-  const { cart, customer } = useStore();
+  const c = useThemeColors();
+  const { cart, customer, branch, service } = useStore();
   const [name, setName] = useState(customer.name);
   const [phone, setPhone] = useState(customer.phone);
   const [note, setNote] = useState("");
   const [address, setAddress] = useState("");
-  const [fulfilment, setFulfilment] = useState<"pickup" | "delivery">("pickup");
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,13 +37,13 @@ export default function CartScreen() {
       <Screen title="السلة">
         <View className="items-center gap-4 py-12">
           <Text variant="subtitle">سلتك فارغة</Text>
-          <Button onPress={() => router.replace("/")}>تصفح القائمة</Button>
+          <Button onPress={() => router.dismissTo("/menu")}>تصفح القائمة</Button>
         </View>
       </Screen>
     );
 
   const deliveryOn = menu?.settings.delivery_enabled ?? false;
-  const delivery = deliveryOn && fulfilment === "delivery";
+  const delivery = deliveryOn && service === "delivery";
   const fee = delivery ? (menu?.settings.delivery_fee ?? 0) : 0;
   const total = cartTotal(cart) + fee;
   const nameError = name.trim() ? null : "اكتب اسمك.";
@@ -108,20 +109,22 @@ export default function CartScreen() {
         ))}
       </View>
 
+      <Button variant="tinted" onPress={() => router.dismissTo("/menu")}>
+        أضف أصنافًا أخرى
+      </Button>
+
       <View className="gap-3">
-        <Text variant="subtitle">طريقة الاستلام</Text>
-        {deliveryOn ? (
-          <SegmentedControl
-            options={[
-              { value: "pickup", label: "استلام من الفرع" },
-              { value: "delivery", label: "توصيل" },
-            ]}
-            value={fulfilment}
-            onChange={setFulfilment}
-          />
-        ) : (
-          <Text className="text-muted-foreground">استلام من الفرع: القطيف، حي الزهراء، شارع الحارث التميمي</Text>
-        )}
+        <Text variant="subtitle">{delivery ? "التوصيل" : "الاستلام"}</Text>
+        <View className="flex-row items-center gap-3 rounded-card bg-card p-inset">
+          <Icon name={delivery ? "bicycle" : "bag.fill"} size={24} color={c.primary} />
+          <View className="flex-1">
+            <Text className="font-bold">{delivery ? "توصيل إلى عنوانك" : "استلام من الفرع"}</Text>
+            <Text variant="caption">{delivery ? `من ${branch.name}` : `${branch.name}، ${branch.address}`}</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="تغيير طريقة الاستلام" onPress={() => router.dismissTo("/service")} className="min-h-[44px] justify-center px-2 active:opacity-50">
+            <Text className="font-bold text-primary">تغيير</Text>
+          </Pressable>
+        </View>
         {delivery ? <Field label="عنوان التوصيل" value={address} onChangeText={setAddress} maxLength={300} error={showErrors ? addressError : null} /> : null}
       </View>
 

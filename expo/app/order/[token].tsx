@@ -3,11 +3,12 @@ import { openBrowserAsync } from "expo-web-browser";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 
+import { BranchHeader } from "@/components/branch-actions";
 import { Screen } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { getOrder, type CustomerOrder } from "@/lib/api";
-import { clearCart, sar } from "@/lib/store";
+import { clearCart, sar, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
 const finished = (o: CustomerOrder) =>
@@ -16,6 +17,7 @@ const finished = (o: CustomerOrder) =>
 export default function OrderScreen() {
   const { token, pay } = useLocalSearchParams<{ token: string; pay?: string }>();
   const router = useRouter();
+  const { branch } = useStore();
   const c = useThemeColors();
   const [order, setOrder] = useState<CustomerOrder | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +108,12 @@ export default function OrderScreen() {
               <Text className={i === reached ? "font-bold" : i < reached ? "" : "text-muted-foreground"}>{step}</Text>
             </View>
           ))}
+        </View>
+      ) : null}
+
+      {paid ? (
+        <View className="rounded-card bg-card p-inset">
+          <BranchHeader branch={branch} />
         </View>
       ) : null}
 

@@ -8,6 +8,7 @@ import { Screen } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import type { MenuItem, MenuOption } from "@/lib/api";
+import { success } from "@/lib/haptics";
 import { addToCart, sar, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
@@ -53,7 +54,7 @@ function ItemDetails({ item }: { item: MenuItem }) {
 
   return (
     <Screen
-      title={item.name}
+      title=""
       footer={
         <View className="flex-row items-center gap-3">
           <Quantity value={quantity} label={item.name} onChange={setQuantity} />
@@ -61,6 +62,7 @@ function ItemDetails({ item }: { item: MenuItem }) {
             className={`flex-1 ${missing ? "opacity-50" : ""}`}
             disabled={Boolean(missing)}
             onPress={() => {
+              success();
               addToCart(item, picked, quantity);
               router.back();
             }}
@@ -70,9 +72,9 @@ function ItemDetails({ item }: { item: MenuItem }) {
         </View>
       }
     >
-      {item.image_url ? <Image source={item.image_url} style={{ width: "100%", aspectRatio: 4 / 3, borderRadius: 16 }} contentFit="cover" /> : null}
+      {item.image_url ? <Image source={item.image_url} style={{ width: "100%", aspectRatio: 1.15, borderRadius: 28 }} transition={150} contentFit="cover" /> : null}
       <View className="gap-1">
-        <Text variant="title">{item.name}</Text>
+        <Text className="text-3xl font-bold leading-[44px]">{item.name}</Text>
         {item.description ? <Text className="text-muted-foreground">{item.description}</Text> : null}
         <Text className="text-lg font-bold text-primary">{sar(item.price)}</Text>
       </View>
@@ -80,7 +82,9 @@ function ItemDetails({ item }: { item: MenuItem }) {
         <View key={option.id} className="gap-3">
           <View className="flex-row items-baseline justify-between">
             <Text variant="subtitle">{option.name}</Text>
-            <Text variant="caption">{option.min > 0 ? "مطلوب" : option.max > 1 ? `اختياري، حتى ${option.max}` : "اختياري"}</Text>
+            <Text variant="caption" className={option.min > inOption(option).length ? "font-bold text-primary" : ""}>
+              {option.min > 0 ? (inOption(option).length < option.min ? "مطلوب" : "تم الاختيار") : option.max > 1 ? `اختياري، حتى ${option.max}` : "اختياري"}
+            </Text>
           </View>
           <View className="overflow-hidden rounded-card bg-card">
             {option.choices.map((choice, i) => {
@@ -89,7 +93,7 @@ function ItemDetails({ item }: { item: MenuItem }) {
                 <Pressable
                   key={choice.id}
                   accessibilityRole={option.max === 1 ? "radio" : "checkbox"}
-                  accessibilityState={{ checked: selected }}
+                  aria-checked={selected}
                   onPress={() => toggle(option, choice.id)}
                   className={`min-h-[52px] flex-row items-center gap-3 px-inset active:bg-muted ${i ? "border-t border-border" : ""}`}
                 >

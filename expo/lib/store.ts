@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { getMenu, type Menu, type MenuItem } from "./api";
+import { branches, type Branch } from "./branches";
 
 // One small store for the menu, the cart and the last order.
 
@@ -14,7 +15,10 @@ export type CartLine = {
   unitPrice: number;
   quantity: number;
 };
+export type Service = "pickup" | "delivery";
 type State = {
+  branch: Branch;
+  service: Service;
   menu: Menu | null;
   menuError: string | null;
   cart: CartLine[];
@@ -25,7 +29,7 @@ type State = {
 const LAST_ORDER = "hamrah.last-order";
 const CUSTOMER = "hamrah.customer";
 
-let state: State = { menu: null, menuError: null, cart: [], lastOrder: null, customer: { name: "", phone: "" } };
+let state: State = { branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], lastOrder: null, customer: { name: "", phone: "" } };
 const listeners = new Set<() => void>();
 function set(next: Partial<State>) {
   state = { ...state, ...next };
@@ -42,6 +46,9 @@ export function useStore(): State {
     () => state,
   );
 }
+
+export const chooseBranch = (branch: Branch) => set({ branch });
+export const chooseService = (service: Service) => set({ service });
 
 export async function loadMenu() {
   try {
@@ -109,4 +116,4 @@ export function saveCustomer(customer: State["customer"]) {
 
 export const cartTotal = (cart: CartLine[]) => cart.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
 
-export const sar = (halalas: number) => `${(halalas / 100).toFixed(2).replace(/\.00$/, "")} ر.س`;
+export const sar = (halalas: number) => `${(halalas / 100).toFixed(2).replace(/\.00$/, "")}\u00A0ر.س`;
