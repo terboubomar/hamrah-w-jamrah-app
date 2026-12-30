@@ -6,6 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
+    "backgroundColor": "#F6F1ED",
     "scheme": "pa197e7434db24ab98761d7f9b2e2dd7f",
     "platforms": [
       "ios",
@@ -39,7 +40,11 @@
       ]
     ],
     "android": {
-      "package": "app.hamrahwjamrahapp.tsrqjp"
+      "package": "app.hamrahwjamrahapp.tsrqjp",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-android.png",
+        "backgroundColor": "#F6F1ED"
+      }
     }
   }
 }

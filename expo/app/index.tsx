@@ -2,9 +2,10 @@ import { Image } from "expo-image";
 import { Link, useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, AppState, Pressable, RefreshControl, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ActivityIndicator, AppState, Pressable, RefreshControl, View } from "react-native";
+import Animated, { useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
 
+import { Opening, useOpening } from "@/components/brand/opening";
 import { BottomBar } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
@@ -16,11 +17,16 @@ import { useThemeColors } from "@/lib/theme";
 const MAP = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("حمرة وجمرة القطيف");
 
 export default function MenuScreen() {
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const c = useThemeColors();
   const { menu, menuError, cart, lastOrder } = useStore();
   const [refreshing, setRefreshing] = useState(false);
+  const [opening, setOpening] = useOpening();
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((e) => {
+    scrollY.value = e.contentOffset.y;
+  });
+  const onOpened = useCallback(() => setOpening(false), [setOpening]);
 
   useEffect(() => {
     void loadMenu();
@@ -43,21 +49,17 @@ export default function MenuScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <ScrollView
-        className="flex-1"
+      <Animated.ScrollView
+        style={{ flex: 1 }}
+        scrollEnabled={!opening}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={{ flexGrow: 1 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.primary} />}
       >
-        <View className="bg-[#BE1E2D] px-margin pb-6" style={{ paddingTop: insets.top + 24 }}>
-          <View style={readable}>
-            <Text accessibilityRole="header" className="text-4xl font-bold leading-[56px] text-white">
-              حمرة وجمرة
-            </Text>
-            <Text className="text-white">شاورما على الجمر في القطيف</Text>
-          </View>
-        </View>
+        <Opening opening={opening} onDone={onOpened} scrollY={scrollY} />
 
-        <View style={{ ...readable, padding: 20, gap: 28, flexGrow: 1 }}>
+        <View style={{ ...readable, padding: 20, paddingTop: 8, gap: 28, flexGrow: 1 }}>
           {menu?.testMode ? <Notice text="وضع تجريبي: الدفع بالبطاقات التجريبية فقط، ولن يُجهّز أي طلب." /> : null}
           {menu && !menu.settings.is_open ? <Notice text="الفرع لا يستقبل الطلبات الآن. يمكنك تصفح القائمة." /> : null}
           {lastOrder ? (
@@ -103,9 +105,9 @@ export default function MenuScreen() {
             </View>
           </View>
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
 
-      {count > 0 ? (
+      {count > 0 && !opening ? (
         <BottomBar>
           <Button onPress={() => router.push("/cart")}>{`عرض السلة (${count})  ${sar(cartTotal(cart))}`}</Button>
         </BottomBar>

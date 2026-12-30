@@ -5,6 +5,7 @@ import { BellRing, Phone, Store, Truck, VolumeX } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import logo from "@/assets/logo.svg";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -102,7 +103,9 @@ function SignIn() {
     <main className="grid min-h-screen place-items-center p-6">
       <form onSubmit={submit} className="w-full max-w-sm space-y-5 rounded-xl bg-card p-6">
         <div>
-          <h1 className="text-2xl font-bold text-primary">حمرة وجمرة</h1>
+          <h1>
+            <img src={logo} alt="حمرة وجمرة" width={132} height={146} className="mb-4" />
+          </h1>
           <p className="text-muted-foreground">دخول الكاشير</p>
         </div>
         <div className="space-y-2">
@@ -217,7 +220,9 @@ function Board() {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-card px-5 py-3">
-        <h1 className="text-xl font-bold text-primary">حمرة وجمرة</h1>
+        <h1>
+          <img src={logo} alt="حمرة وجمرة" width={58} height={64} />
+        </h1>
         <OpenSwitch />
         <Button
           variant="ghost"
