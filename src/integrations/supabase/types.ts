@@ -14,13 +14,202 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      menu_categories: {
+        Row: {
+          id: string
+          is_active: boolean
+          name: string
+          sort: number
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          is_active?: boolean
+          name: string
+          sort?: number
+        }
+        Update: {
+          id?: string
+          is_active?: boolean
+          name?: string
+          sort?: number
+        }
+        Relationships: []
+      }
+      menu_items: {
+        Row: {
+          category_id: string
+          description: string | null
+          id: string
+          image_url: string | null
+          is_active: boolean
+          name: string
+          options: NonNullable<Json>
+          price: number
+          sort: number
+        }
+        ComputedFields: never
+        Insert: {
+          category_id: string
+          description?: string | null
+          id?: string
+          image_url?: string | null
+          is_active?: boolean
+          name: string
+          options?: NonNullable<Json>
+          price: number
+          sort?: number
+        }
+        Update: {
+          category_id?: string
+          description?: string | null
+          id?: string
+          image_url?: string | null
+          is_active?: boolean
+          name?: string
+          options?: NonNullable<Json>
+          price?: number
+          sort?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "menu_items_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "menu_categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      orders: {
+        Row: {
+          accepted_at: string | null
+          access_token: string
+          closed_at: string | null
+          created_at: string
+          customer_name: string
+          customer_phone: string
+          delivery_address: string | null
+          delivery_fee: number
+          fulfilment: string
+          id: string
+          invoice_id: string | null
+          invoice_url: string | null
+          items: NonNullable<Json>
+          note: string | null
+          order_no: number
+          paid_at: string | null
+          payment_id: string | null
+          payment_status: string
+          ready_at: string | null
+          ready_minutes: number | null
+          reject_reason: string | null
+          request_id: string
+          status: string
+          subtotal: number
+          total: number
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string | null
+          access_token?: string
+          closed_at?: string | null
+          created_at?: string
+          customer_name: string
+          customer_phone: string
+          delivery_address?: string | null
+          delivery_fee?: number
+          fulfilment: string
+          id?: string
+          invoice_id?: string | null
+          invoice_url?: string | null
+          items: NonNullable<Json>
+          note?: string | null
+          order_no?: never
+          paid_at?: string | null
+          payment_id?: string | null
+          payment_status?: string
+          ready_at?: string | null
+          ready_minutes?: number | null
+          reject_reason?: string | null
+          request_id: string
+          status?: string
+          subtotal: number
+          total: number
+        }
+        Update: {
+          accepted_at?: string | null
+          access_token?: string
+          closed_at?: string | null
+          created_at?: string
+          customer_name?: string
+          customer_phone?: string
+          delivery_address?: string | null
+          delivery_fee?: number
+          fulfilment?: string
+          id?: string
+          invoice_id?: string | null
+          invoice_url?: string | null
+          items?: NonNullable<Json>
+          note?: string | null
+          order_no?: never
+          paid_at?: string | null
+          payment_id?: string | null
+          payment_status?: string
+          ready_at?: string | null
+          ready_minutes?: number | null
+          reject_reason?: string | null
+          request_id?: string
+          status?: string
+          subtotal?: number
+          total?: number
+        }
+        Relationships: []
+      }
+      staff: {
+        Row: {
+          created_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      store_settings: {
+        Row: {
+          delivery_enabled: boolean
+          delivery_fee: number
+          id: boolean
+          is_open: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          delivery_enabled?: boolean
+          delivery_fee?: number
+          id?: boolean
+          is_open?: boolean
+        }
+        Update: {
+          delivery_enabled?: boolean
+          delivery_fee?: number
+          id?: boolean
+          is_open?: boolean
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      is_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
     }
     Enums: {
       [_ in never]: never
