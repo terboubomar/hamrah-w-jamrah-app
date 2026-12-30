@@ -1,5 +1,5 @@
 import type { SFSymbol } from "expo-symbols";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 
 import { Icon } from "@/components/icon";
@@ -22,18 +22,13 @@ export function BranchStatus() {
 }
 
 /** A branch as a place card: its name, then directions, a call and the hours, each one tap on an icon. */
-export function BranchHeader({ branch, status, chosen, children }: { branch: Branch; status?: ReactNode; chosen?: boolean; children?: ReactNode }) {
-  const c = useThemeColors();
+export function BranchHeader({ branch }: { branch: Branch }) {
   const [hours, setHours] = useState(false);
   return (
     <View className="gap-4">
-      <View className="flex-row gap-3">
-        <View className="flex-1">
-          <Text className="text-xl font-bold">{branch.name}</Text>
-          <Text variant="caption">{branch.address}</Text>
-          {status}
-        </View>
-        {chosen ? <Icon name="checkmark.circle.fill" size={24} color={c.primary} /> : null}
+      <View>
+        <Text className="text-xl font-bold">{branch.name}</Text>
+        <Text variant="caption">{branch.address}</Text>
       </View>
       <View className="flex-row">
         <Action icon="arrow.triangle.turn.up.right.diamond.fill" label="الاتجاهات" main onPress={() => void Linking.openURL(directionsTo(branch))} />
@@ -45,7 +40,6 @@ export function BranchHeader({ branch, status, chosen, children }: { branch: Bra
           <Text className="text-center font-bold">{branch.hours}</Text>
         </View>
       ) : null}
-      {children}
     </View>
   );
 }
