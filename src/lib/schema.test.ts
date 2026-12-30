@@ -54,6 +54,12 @@ describe("database/schema.sql", () => {
     ])
       await expect(as("authenticated", staff, sql)).rejects.toThrow(/permission denied/);
   });
+  it("keeps sign-in codes on the server", async () => {
+    const q = "select * from public.phone_codes";
+    expect(await as("service_role", null, q)).toHaveLength(0);
+    await expect(as("anon", null, q)).rejects.toThrow(/permission denied/);
+    await expect(as("authenticated", staff, q)).rejects.toThrow(/permission denied/);
+  });
   it("never moves an unpaid order forward", async () => {
     await expect(as("service_role", null, insert(", 'accepted'"))).rejects.toThrow(/check/);
   });

@@ -10,6 +10,7 @@ import {
   refundInFull,
   settledPayment,
 } from "./moyasar.server";
+import { isSignInReady, sessionPhone } from "./sign-in.server";
 import {
   OrderError,
   allowedFrom,
@@ -74,6 +75,7 @@ export async function loadMenu() {
     items: (must(items) as MenuItem[]).filter((i) => ids.has(i.category_id)).map(splitCalories),
     paymentReady: isConfigured(),
     testMode: isTestMode(),
+    signIn: isSignInReady(),
   };
 }
 
@@ -90,6 +92,8 @@ export async function placeOrder(input: OrderInput, origin: string) {
     const menu = await loadMenu();
     if (!menu.settings.is_open) throw new OrderError("store_closed");
     if (!menu.paymentReady) throw new OrderError("payment_unavailable", 503);
+    if (menu.signIn && (await sessionPhone(input.session)) !== input.phone)
+      throw new OrderError("sign_in_required", 401);
     const delivery = input.fulfilment === "delivery";
     if (delivery && !menu.settings.delivery_enabled) throw new OrderError("delivery_unavailable");
 

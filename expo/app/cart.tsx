@@ -9,22 +9,19 @@ import { Quantity } from "@/components/quantity";
 import { Screen } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
-import { placeOrder } from "@/lib/api";
+import { type ApiError, placeOrder } from "@/lib/api";
 import { pinLink } from "@/lib/branches";
-import { addressText, cartTotal, loadMenu, sar, saveCustomer, saveOrder, setQuantity, useMenu, useStore } from "@/lib/store";
+import { validPhone } from "@/lib/phone";
+import { addressText, cartTotal, loadMenu, sar, saveCustomer, saveOrder, setQuantity, signOut, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
-
-// Same rule as the server: Saudi mobile, Arabic or Western digits, with or without +966.
-const validPhone = (value: string) =>
-  /^(00966|966|0)?5\d{8}$/.test(value.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/\D/g, ""));
 
 export default function CartScreen() {
   const router = useRouter();
   const menu = useMenu();
   const c = useThemeColors();
-  const { cart, customer, branch, service, address } = useStore();
+  const { cart, customer, branch, service, address, session } = useStore();
   const [name, setName] = useState(customer.name);
-  const [phone, setPhone] = useState(customer.phone);
+  const [typed, setPhone] = useState(customer.phone);
   const [note, setNote] = useState("");
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,12 +39,17 @@ export default function CartScreen() {
       </Screen>
     );
 
+  // Once the branch can text codes, the number has to be the confirmed one.
+  const signIn = menu?.signIn ?? false;
+  const phone = signIn && session ? session.phone : typed;
+  const mustSignIn = signIn && !session;
+
   const deliveryOn = menu?.settings.delivery_enabled ?? false;
   const delivery = deliveryOn && service === "delivery";
   const fee = delivery ? (menu?.settings.delivery_fee ?? 0) : 0;
   const total = cartTotal(cart) + fee;
   const nameError = name.trim() ? null : "اكتب اسمك.";
-  const phoneError = validPhone(phone) ? null : "اكتب رقم جوال سعودي يبدأ بـ 05.";
+  const phoneError = mustSignIn || validPhone(phone) ? null : "اكتب رقم جوال سعودي يبدأ بـ 05.";
   const closed = menu ? !menu.settings.is_open : false;
   const unpayable = menu ? !menu.paymentReady : false;
 
@@ -56,10 +58,15 @@ export default function CartScreen() {
     setError(null);
     if (nameError || phoneError || busy) return;
     if (delivery && !address) return router.push("/address");
+    if (mustSignIn) {
+      saveCustomer({ ...customer, name: name.trim() });
+      return router.push("/sign-in");
+    }
     setBusy(true);
     const order = {
       name: name.trim(),
       phone,
+      session: signIn ? session?.session : undefined,
       fulfilment: delivery ? ("delivery" as const) : ("pickup" as const),
       // The driver opens the link; the cashier reads the words.
       address: delivery && address ? `${addressText(address)}\n${pinLink(address.place)}` : undefined,
@@ -74,6 +81,7 @@ export default function CartScreen() {
       saveOrder(placed.token);
       router.push({ pathname: "/order/[token]", params: { token: placed.token, pay: "1" } });
     } catch (failed) {
+      if ((failed as ApiError).code === "sign_in_required") signOut();
       setError((failed as Error).message);
       void loadMenu();
     } finally {
@@ -92,7 +100,7 @@ export default function CartScreen() {
             </Text>
           ) : null}
           <Button disabled={busy || closed || unpayable} className={busy || closed || unpayable ? "opacity-50" : ""} onPress={() => void submit()}>
-            {closed ? "الفرع لا يستقبل الطلبات الآن" : unpayable ? "الدفع غير متاح الآن" : busy ? "جارٍ إرسال الطلب" : `الدفع  ${sar(total)}`}
+            {closed ? "الفرع لا يستقبل الطلبات الآن" : unpayable ? "الدفع غير متاح الآن" : busy ? "جارٍ إرسال الطلب" : mustSignIn ? "تسجيل الدخول وإكمال الطلب" : `الدفع  ${sar(total)}`}
           </Button>
         </View>
       }
@@ -131,7 +139,24 @@ export default function CartScreen() {
       <View className="gap-4">
         <Text variant="subtitle">بياناتك</Text>
         <Field label="الاسم" value={name} onChangeText={setName} maxLength={60} autoComplete="name" textContentType="name" error={showErrors ? nameError : null} />
-        <Field label="رقم الجوال" value={phone} onChangeText={setPhone} maxLength={20} keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" error={showErrors ? phoneError : null} />
+        {signIn ? (
+          session ? (
+            <View className="flex-row items-center gap-3 rounded-card bg-card p-inset">
+              <Icon name="checkmark.circle" size={24} color={c.primary} />
+              <View className="flex-1">
+                <Text className="font-bold">رقم الجوال مؤكد</Text>
+                <Text variant="caption" style={{ writingDirection: "ltr", textAlign: "right" }}>
+                  {session.phone}
+                </Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="تغيير رقم الجوال" onPress={() => router.push("/sign-in")} className="min-h-[44px] justify-center px-2 active:opacity-50">
+                <Text className="font-bold text-primary">تغيير</Text>
+              </Pressable>
+            </View>
+          ) : null
+        ) : (
+          <Field label="رقم الجوال" value={phone} onChangeText={setPhone} maxLength={20} keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" error={showErrors ? phoneError : null} />
+        )}
         <Field label="ملاحظة للفرع (اختياري)" value={note} onChangeText={setNote} maxLength={300} />
       </View>
 

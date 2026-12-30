@@ -24,6 +24,8 @@ export type Menu = {
   items: MenuItem[];
   paymentReady: boolean;
   testMode: boolean;
+  /** True once the website can text sign-in codes. */
+  signIn?: boolean;
 };
 export type CustomerOrder = {
   orderNo: number;
@@ -42,6 +44,7 @@ export type NewOrder = {
   requestId: string;
   name: string;
   phone: string;
+  session?: string;
   fulfilment: "pickup" | "delivery";
   address?: string;
   note?: string;
@@ -57,6 +60,14 @@ const messages: Record<string, string> = {
   too_many_attempts: "محاولات كثيرة. انتظر ربع ساعة ثم حاول مجددًا.",
   invalid_input: "راجع الاسم ورقم الجوال ثم حاول مجددًا.",
   not_found: "لم نجد هذا الطلب.",
+  sign_in_required: "سجّل الدخول برقم جوالك لإكمال الطلب.",
+  sign_in_unavailable: "تسجيل الدخول غير متاح الآن. حاول لاحقًا.",
+  code_just_sent: "أرسلنا رمزًا قبل قليل. انتظر دقيقة ثم اطلب رمزًا جديدًا.",
+  too_many_codes: "طلبت رموزًا كثيرة. حاول بعد ساعة.",
+  sms_failed: "تعذّر إرسال الرسالة. تأكد من الرقم وحاول بعد دقيقة.",
+  code_wrong: "الرمز غير صحيح. راجع الرسالة وحاول مجددًا.",
+  code_expired: "انتهت صلاحية الرمز. اطلب رمزًا جديدًا.",
+  too_many_tries: "محاولات كثيرة بهذا الرمز. اطلب رمزًا جديدًا.",
 };
 
 /** An error with an Arabic message that is ready to show. */
@@ -93,3 +104,5 @@ export const getMenu = () => call<Menu>("menu");
 export const getOrder = (token: string) => call<CustomerOrder>(`order/${token}`);
 export const placeOrder = (order: NewOrder) =>
   call<{ token: string; orderNo: number; paymentUrl: string }>("orders", order);
+export const sendCode = (phone: string) => call<{ sent: true }>("sign-in/code", { phone });
+export const verifyCode = (phone: string, code: string) => call<{ phone: string; session: string }>("sign-in/verify", { phone, code });

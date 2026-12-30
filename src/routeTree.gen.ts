@@ -15,6 +15,8 @@ import { Route as ApiPublicMoyasarCallbackRouteImport } from './routes/api/publi
 import { Route as ApiPublicOrdersRouteImport } from './routes/api/public/orders'
 import { Route as ApiPublicPaidRouteImport } from './routes/api/public/paid'
 import { Route as ApiPublicOrderTokenRouteImport } from './routes/api/public/order.$token'
+import { Route as ApiPublicSignInCodeRouteImport } from './routes/api/public/sign-in.code'
+import { Route as ApiPublicSignInVerifyRouteImport } from './routes/api/public/sign-in.verify'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -47,6 +49,16 @@ const ApiPublicOrderTokenRoute = ApiPublicOrderTokenRouteImport.update({
   path: '/api/public/order/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicSignInCodeRoute = ApiPublicSignInCodeRouteImport.update({
+  id: '/api/public/sign-in/code',
+  path: '/api/public/sign-in/code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicSignInVerifyRoute = ApiPublicSignInVerifyRouteImport.update({
+  id: '/api/public/sign-in/verify',
+  path: '/api/public/sign-in/verify',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -55,6 +67,8 @@ export interface FileRoutesByFullPath {
   '/api/public/orders': typeof ApiPublicOrdersRoute
   '/api/public/paid': typeof ApiPublicPaidRoute
   '/api/public/order/$token': typeof ApiPublicOrderTokenRoute
+  '/api/public/sign-in/code': typeof ApiPublicSignInCodeRoute
+  '/api/public/sign-in/verify': typeof ApiPublicSignInVerifyRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -63,6 +77,8 @@ export interface FileRoutesByTo {
   '/api/public/orders': typeof ApiPublicOrdersRoute
   '/api/public/paid': typeof ApiPublicPaidRoute
   '/api/public/order/$token': typeof ApiPublicOrderTokenRoute
+  '/api/public/sign-in/code': typeof ApiPublicSignInCodeRoute
+  '/api/public/sign-in/verify': typeof ApiPublicSignInVerifyRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -72,6 +88,8 @@ export interface FileRoutesById {
   '/api/public/orders': typeof ApiPublicOrdersRoute
   '/api/public/paid': typeof ApiPublicPaidRoute
   '/api/public/order/$token': typeof ApiPublicOrderTokenRoute
+  '/api/public/sign-in/code': typeof ApiPublicSignInCodeRoute
+  '/api/public/sign-in/verify': typeof ApiPublicSignInVerifyRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -82,6 +100,8 @@ export interface FileRouteTypes {
     | '/api/public/orders'
     | '/api/public/paid'
     | '/api/public/order/$token'
+    | '/api/public/sign-in/code'
+    | '/api/public/sign-in/verify'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -90,6 +110,8 @@ export interface FileRouteTypes {
     | '/api/public/orders'
     | '/api/public/paid'
     | '/api/public/order/$token'
+    | '/api/public/sign-in/code'
+    | '/api/public/sign-in/verify'
   id:
     | '__root__'
     | '/'
@@ -98,6 +120,8 @@ export interface FileRouteTypes {
     | '/api/public/orders'
     | '/api/public/paid'
     | '/api/public/order/$token'
+    | '/api/public/sign-in/code'
+    | '/api/public/sign-in/verify'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -107,6 +131,8 @@ export interface RootRouteChildren {
   ApiPublicOrdersRoute: typeof ApiPublicOrdersRoute
   ApiPublicPaidRoute: typeof ApiPublicPaidRoute
   ApiPublicOrderTokenRoute: typeof ApiPublicOrderTokenRoute
+  ApiPublicSignInCodeRoute: typeof ApiPublicSignInCodeRoute
+  ApiPublicSignInVerifyRoute: typeof ApiPublicSignInVerifyRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -153,6 +179,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicOrderTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/sign-in/code': {
+      id: '/api/public/sign-in/code'
+      path: '/api/public/sign-in/code'
+      fullPath: '/api/public/sign-in/code'
+      preLoaderRoute: typeof ApiPublicSignInCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/sign-in/verify': {
+      id: '/api/public/sign-in/verify'
+      path: '/api/public/sign-in/verify'
+      fullPath: '/api/public/sign-in/verify'
+      preLoaderRoute: typeof ApiPublicSignInVerifyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -163,6 +203,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicOrdersRoute: ApiPublicOrdersRoute,
   ApiPublicPaidRoute: ApiPublicPaidRoute,
   ApiPublicOrderTokenRoute: ApiPublicOrderTokenRoute,
+  ApiPublicSignInCodeRoute: ApiPublicSignInCodeRoute,
+  ApiPublicSignInVerifyRoute: ApiPublicSignInVerifyRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

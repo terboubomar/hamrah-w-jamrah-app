@@ -41,15 +41,21 @@ export function normalizePhone(input: string): string {
   return digits.startsWith("5") ? `0${digits}` : digits;
 }
 
+const phoneNumber = z
+  .string()
+  .max(30)
+  .transform(normalizePhone)
+  .pipe(z.string().regex(/^05\d{8}$/));
+
+export const signInPhone = z.object({ phone: phoneNumber });
+export const signInCode = z.object({ phone: phoneNumber, code: z.string().regex(/^\d{6}$/) });
+
 export const orderInput = z
   .object({
     requestId: z.uuid(),
     name: z.string().trim().min(1).max(60),
-    phone: z
-      .string()
-      .max(30)
-      .transform(normalizePhone)
-      .pipe(z.string().regex(/^05\d{8}$/)),
+    phone: phoneNumber,
+    session: z.string().max(200).optional(),
     fulfilment: z.enum(["pickup", "delivery"]),
     address: z.string().trim().max(300).optional(),
     note: z.string().trim().max(300).optional(),

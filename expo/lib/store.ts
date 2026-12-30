@@ -1,5 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
 import { useEffect, useSyncExternalStore } from "react";
+import { Platform } from "react-native";
 
 import { getMenu, type Menu, type MenuItem } from "./api";
 import { branches, type Branch, type Place } from "./branches";
@@ -17,6 +19,7 @@ export type CartLine = {
 };
 export type Service = "pickup" | "delivery";
 export type Address = { place: Place; street: string; building: string; unit: string; landmark: string };
+export type Session = { phone: string; session: string };
 type State = {
   address: Address | null;
   /** The pin just confirmed on the map, before its details are saved. */
@@ -28,6 +31,8 @@ type State = {
   cart: CartLine[];
   lastOrder: string | null;
   customer: { name: string; phone: string };
+  /** Proof from the server that `phone` was confirmed by SMS. */
+  session: Session | null;
 };
 
 const LAST_ORDER = "hamrah.last-order";
@@ -35,7 +40,7 @@ const CUSTOMER = "hamrah.customer";
 const ADDRESS = "hamrah.address";
 const MENU = "hamrah.menu";
 
-let state: State = { address: null, place: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], lastOrder: null, customer: { name: "", phone: "" } };
+let state: State = { address: null, place: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], lastOrder: null, customer: { name: "", phone: "" }, session: null };
 const listeners = new Set<() => void>();
 function set(next: Partial<State>) {
   state = { ...state, ...next };
@@ -67,9 +72,10 @@ export async function loadMenu() {
 }
 
 export async function loadSaved() {
-  const [order, customer, address, menu] = await Promise.all([LAST_ORDER, CUSTOMER, ADDRESS, MENU].map((key) => AsyncStorage.getItem(key)));
+  const [order, customer, address, menu, session] = await Promise.all([...[LAST_ORDER, CUSTOMER, ADDRESS, MENU].map((key) => AsyncStorage.getItem(key)), secret.get()]);
   set({
-    lastOrder: order,
+    lastOrder: order ?? null,
+    ...(session ? { session: JSON.parse(session) as Session } : {}),
     ...(customer ? { customer: JSON.parse(customer) as State["customer"] } : {}),
     ...(address && "street" in JSON.parse(address) ? { address: JSON.parse(address) as Address } : {}),
     // Yesterday's menu shows at once while today's loads; the server prices every order anyway.
@@ -126,6 +132,26 @@ export function saveOrder(token: string | null) {
 export function saveCustomer(customer: State["customer"]) {
   set({ customer });
   void AsyncStorage.setItem(CUSTOMER, JSON.stringify(customer));
+}
+
+// The phone's keychain keeps the session; a browser has none.
+const SESSION = "hamrah.session";
+const web = Platform.OS === "web";
+const secret = {
+  get: () => (web ? AsyncStorage.getItem(SESSION) : SecureStore.getItemAsync(SESSION).catch(() => null)),
+  set: (value: string) => (web ? AsyncStorage.setItem(SESSION, value) : SecureStore.setItemAsync(SESSION, value)),
+  remove: () => (web ? AsyncStorage.removeItem(SESSION) : SecureStore.deleteItemAsync(SESSION)),
+};
+
+export function signIn(session: Session) {
+  set({ session });
+  saveCustomer({ ...state.customer, phone: session.phone });
+  void secret.set(JSON.stringify(session));
+}
+
+export function signOut() {
+  set({ session: null });
+  void secret.remove();
 }
 
 export const choosePlace = (place: Place) => set({ place });

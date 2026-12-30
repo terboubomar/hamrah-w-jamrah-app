@@ -25,4 +25,3 @@ export function distanceKm(a: Place, b: Place) {
 
 export const directionsTo = ({ lat, lng }: Place) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
 export const pinLink = ({ lat, lng }: Place) => `https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
-export const embedUrl = ({ lat, lng }: Place) => `https://maps.google.com/maps?q=${lat},${lng}&z=16&hl=ar&iwloc=B&output=embed`;

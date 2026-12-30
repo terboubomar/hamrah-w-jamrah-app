@@ -1,21 +1,23 @@
 import { useRouter } from "expo-router";
 import { useCallback, useEffect } from "react";
-import { AppState, ScrollView, View } from "react-native";
+import { AppState, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BranchHeader } from "@/components/branch-actions";
 import { HEADER, Opening, useOpening } from "@/components/brand/opening";
-import { GoogleMap } from "@/components/map";
+import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { branches, type Branch } from "@/lib/branches";
 import { readable } from "@/lib/layout";
-import { chooseBranch, loadMenu, useStore } from "@/lib/store";
+import { chooseBranch, loadMenu, signOut, useStore } from "@/lib/store";
+import { useThemeColors } from "@/lib/theme";
 
 export default function BranchScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { menu, lastOrder, branch: shown } = useStore();
+  const c = useThemeColors();
+  const { menu, lastOrder, session } = useStore();
   const [opening, setOpening] = useOpening();
   const onOpened = useCallback(() => setOpening(false), [setOpening]);
 
@@ -38,16 +40,12 @@ export default function BranchScreen() {
   return (
     <View className="flex-1 bg-background">
       <View className="flex-1" style={{ paddingTop: insets.top + HEADER }}>
-        <View className="flex-1 bg-muted">
-          <GoogleMap place={shown} title={`موقع فرع ${shown.name}`} />
-        </View>
-        {/* The sheet overlaps nothing on the map, so Google's own labels stay readable. */}
-        <ScrollView className="bg-card" style={{ flexGrow: 0, maxHeight: "68%" }} contentContainerStyle={{ ...readable, padding: 20, paddingBottom: Math.max(insets.bottom, 20), gap: 18 }}>
+        <ScrollView className="flex-1" contentContainerStyle={{ ...readable, padding: 20, paddingTop: 28, paddingBottom: Math.max(insets.bottom, 20), gap: 20 }}>
           <Text accessibilityRole="header" variant="title">
             من أي فرع تطلب؟
           </Text>
-          {branches.map((branch, i) => (
-            <View key={branch.id} className={i ? "border-t border-border pt-5" : ""}>
+          {branches.map((branch) => (
+            <View key={branch.id} className="rounded-card bg-card p-5">
               <BranchHeader
                 branch={branch}
                 status={
@@ -65,6 +63,17 @@ export default function BranchScreen() {
               </BranchHeader>
             </View>
           ))}
+          {menu?.signIn || session ? (
+            <View className="flex-row items-center gap-3 rounded-card bg-card p-inset">
+              <Icon name="person.circle" size={28} color={c.primary} />
+              <Text className="flex-1 font-bold" style={session ? { writingDirection: "ltr", textAlign: "right" } : undefined}>
+                {session ? session.phone : "حسابك"}
+              </Text>
+              <Pressable accessibilityRole="button" onPress={() => (session ? signOut() : router.push("/sign-in"))} className="min-h-[44px] justify-center px-2 active:opacity-50">
+                <Text className="font-bold text-primary">{session ? "تسجيل الخروج" : "تسجيل الدخول"}</Text>
+              </Pressable>
+            </View>
+          ) : null}
           {lastOrder ? (
             <Button variant="ghost" onPress={() => router.push({ pathname: "/order/[token]", params: { token: lastOrder } })}>
               متابعة طلبك الأخير

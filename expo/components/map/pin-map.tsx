@@ -6,7 +6,7 @@ import { BASE } from "@/lib/api";
 import type { Place } from "@/lib/branches";
 import { pinMapHtml, type PinMapMessage, type PinMapProps } from "@/lib/pin-map";
 
-// Same guard as the Google map: an older test build has no web view.
+// A test build made before the map was added lacks the web view, and importing it there would crash the app.
 const WebView = TurboModuleRegistry.get("RNCWebViewModule")
   ? (require("react-native-webview") as { WebView: typeof WebViewType }).WebView
   : null;
