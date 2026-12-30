@@ -4,18 +4,21 @@ import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DeliveryArt, PickupArt } from "@/components/brand/service-art";
+import { Icon } from "@/components/icon";
 import { BackButton } from "@/components/screen";
 import { Text } from "@/components/ui/Text";
 import { impact } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
-import { chooseService, loadMenu, sar, type Service, useMenu, useStore } from "@/lib/store";
+import { addressText, chooseService, loadMenu, sar, type Service, useMenu, useStore } from "@/lib/store";
+import { useThemeColors } from "@/lib/theme";
 
 export default function ServiceScreen() {
   const router = useRouter();
+  const c = useThemeColors();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const menu = useMenu();
-  const { branch, menuError } = useStore();
+  const { address, branch, menuError } = useStore();
   const delivery = menu?.settings.delivery_enabled ?? false;
   const fee = menu?.settings.delivery_fee ?? 0;
   const art = Math.min(width * 0.42, height * 0.24, 220);
@@ -23,7 +26,8 @@ export default function ServiceScreen() {
   function pick(service: Service) {
     impact();
     chooseService(service);
-    router.push(service === "delivery" ? "/address" : "/menu");
+    // The saved address is used as it is; it can be changed below, or in the cart.
+    router.push(service === "delivery" && !address ? "/address" : "/menu");
   }
 
   return (
@@ -44,6 +48,28 @@ export default function ServiceScreen() {
           disabled={menu ? !delivery : !menuError}
           onPress={() => (menu ? pick("delivery") : void loadMenu())}
         />
+        {delivery && address ? (
+          <View className="flex-row items-center gap-3 rounded-card bg-card p-inset">
+            <Icon name="mappin.and.ellipse" size={24} color={c.primary} />
+            <View className="flex-1">
+              <Text className="font-bold">التوصيل إلى</Text>
+              <Text variant="caption" numberOfLines={2}>
+                {addressText(address)}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="تغيير عنوان التوصيل"
+              onPress={() => {
+                chooseService("delivery");
+                router.push("/address");
+              }}
+              className="min-h-[44px] justify-center px-2 active:opacity-50"
+            >
+              <Text className="font-bold text-primary">تغيير</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </ScrollView>
     </View>
   );

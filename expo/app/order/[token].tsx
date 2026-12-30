@@ -123,7 +123,7 @@ export default function OrderScreen() {
       }
     >
       {at >= 2 ? (
-        <View className="flex-row items-center overflow-hidden rounded-hero bg-[#BE1E2D] p-6">
+        <View className={`flex-row items-center overflow-hidden rounded-hero p-6 ${delivery ? "bg-[#3A3A3A]" : "bg-[#BE1E2D]"}`}>
           <View accessibilityLiveRegion="polite" className="flex-1 gap-1">
             <Text className="text-3xl font-bold leading-[44px] text-white">{title}</Text>
             {/* At the counter the number is all the cashier needs, so it is the biggest thing here. */}

@@ -63,7 +63,7 @@ export default function CartScreen() {
     setError(null);
     if (nameError || phoneError) setKnown(false);
     if (nameError || phoneError || busy) return;
-    if (delivery && !address) return router.push("/address");
+    if (delivery && !address) return router.push({ pathname: "/address", params: { from: "cart" } });
     if (mustSignIn) {
       saveCustomer({ ...customer, name: name.trim() });
       return router.push("/sign-in");
@@ -141,7 +141,7 @@ export default function CartScreen() {
             <Text className="font-bold">{delivery ? "توصيل إلى عنوانك" : "استلام من الفرع"}</Text>
             <Text variant="caption">{delivery ? (address ? addressText(address) : "أضف عنوان التوصيل") : `${branch.name}، ${branch.address}`}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={delivery ? "تغيير عنوان التوصيل" : "تغيير طريقة الاستلام"} onPress={() => router.dismissTo(delivery ? "/address" : "/service")} className="min-h-[44px] justify-center px-2 active:opacity-50">
+          <Pressable accessibilityRole="button" accessibilityLabel={delivery ? "تغيير عنوان التوصيل" : "تغيير طريقة الاستلام"} onPress={() => (delivery ? router.push({ pathname: "/address", params: { from: "cart" } }) : router.dismissTo("/service"))} className="min-h-[44px] justify-center px-2 active:opacity-50">
             <Text className="font-bold text-primary">تغيير</Text>
           </Pressable>
         </View>

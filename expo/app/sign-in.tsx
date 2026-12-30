@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -15,6 +15,9 @@ import { signIn, useStore } from "@/lib/store";
 export default function SignInScreen() {
   const router = useRouter();
   const { customer } = useStore();
+  // "1" when the phone was just typed on the account form, so it is not asked for twice.
+  const { send: sendNow } = useLocalSearchParams<{ send?: string }>();
+  const started = useRef(false);
   const [phone, setPhone] = useState(customer.phone);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -57,6 +60,14 @@ export default function SignInScreen() {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (sendNow !== "1" || started.current) return;
+    started.current = true;
+    void send();
+    // Once, when the screen opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function verify(value: string) {
     if (checking.current || !sentTo) return;

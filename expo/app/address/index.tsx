@@ -18,7 +18,7 @@ import { useThemeColors } from "@/lib/theme";
 /** Step one of delivery: put the pin on the door. */
 export default function PinScreen() {
   const router = useRouter();
-  // "account" when the customer is editing the saved address, not ordering.
+  // The screen to return to ("account" or "cart"). Without it, saving the address opens the menu.
   const { from } = useLocalSearchParams<{ from?: string }>();
   const insets = useSafeAreaInsets();
   const c = useThemeColors();

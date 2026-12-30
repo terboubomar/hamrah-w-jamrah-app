@@ -32,6 +32,7 @@ export default function AddressDetailsScreen() {
     if (!place || streetError || buildingError) return;
     saveAddress({ place, street: street.trim(), building: building.trim(), unit: unit.trim(), landmark: landmark.trim() });
     if (from === "account") router.dismissTo("/account");
+    else if (from === "cart") router.dismissTo("/cart");
     else router.push("/menu");
   }
 
@@ -40,7 +41,7 @@ export default function AddressDetailsScreen() {
       title="تفاصيل العنوان"
       footer={
         <Button className="min-h-[52px]" onPress={save}>
-          {from === "account" ? "حفظ العنوان" : "حفظ العنوان وعرض القائمة"}
+          {from ? "حفظ العنوان" : "حفظ العنوان وعرض القائمة"}
         </Button>
       }
     >
