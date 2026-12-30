@@ -141,16 +141,20 @@ export async function placeOrder(input: OrderInput, origin: string) {
       description: `حمرة وجمرة - طلب ${order.order_no}`,
       origin,
       orderId: order.id,
+      token: order.access_token,
     });
+    // Moyasar's own link opens the payment page in English.
+    const url = new URL(invoice.url);
+    url.searchParams.set("lang", "ar");
     must(
       await db
         .from("orders")
-        .update({ invoice_id: invoice.id, invoice_url: invoice.url })
+        .update({ invoice_id: invoice.id, invoice_url: url.href })
         .eq("id", order.id)
         .select("id")
         .single(),
     );
-    order.invoice_url = invoice.url;
+    order.invoice_url = url.href;
   }
   return { token: order.access_token, orderNo: order.order_no, paymentUrl: order.invoice_url };
 }

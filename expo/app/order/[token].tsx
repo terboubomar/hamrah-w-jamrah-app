@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { openBrowserAsync } from "expo-web-browser";
+import { dismissBrowser, openBrowserAsync } from "expo-web-browser";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, BackHandler, View } from "react-native";
+import { ActivityIndicator, AppState, BackHandler, Platform, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import { BranchHeader } from "@/components/branch-actions";
@@ -17,6 +17,12 @@ import { clock, day, describe, isFinished, reached, steps } from "@/lib/orders";
 import { useOrderUpdates } from "@/lib/push";
 import { clearCart, sar, sawOrder, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
+
+const Check = ({ size, color }: { size: number; color: string }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path d="M5 12.5l4.5 4.5L19 7.5" stroke={color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+  </Svg>
+);
 
 export default function OrderScreen() {
   const { token, pay } = useLocalSearchParams<{ token: string; pay?: string }>();
@@ -75,6 +81,13 @@ export default function OrderScreen() {
   useEffect(() => {
     if (paid && pay === "1") clearCart();
   }, [paid, pay]);
+
+  // An iPhone keeps the payment page on top. It shows the order number, then steps aside for the tracking.
+  useEffect(() => {
+    if (!paid || !opened.current || Platform.OS !== "ios") return;
+    const timer = setTimeout(() => void dismissBrowser().catch(() => {}), 3500);
+    return () => clearTimeout(timer);
+  }, [paid]);
 
   // Once paid, the cart behind this screen is empty: back goes home instead.
   const placed = paid && pay === "1";
@@ -147,6 +160,23 @@ export default function OrderScreen() {
           </View>
         </View>
       )}
+      {at === 0 || at === 1 ? (
+        <View className="flex-row items-center justify-between gap-3 rounded-card bg-card p-inset">
+          <View accessible accessibilityLabel={`رقم الطلب ${order.orderNo}`}>
+            <Text variant="caption">رقم الطلب</Text>
+            <Text className="text-4xl font-bold leading-[52px]">{order.orderNo}</Text>
+          </View>
+          <View accessible className="flex-row items-center gap-3">
+            <View>
+              <Text className="font-bold">تم الدفع</Text>
+              <Text variant="caption">{sar(order.total)}</Text>
+            </View>
+            <View className="h-10 w-10 items-center justify-center rounded-full bg-primary">
+              <Check size={22} color={c.primaryForeground} />
+            </View>
+          </View>
+        </View>
+      ) : null}
       {error ? (
         <Text accessibilityRole="alert" className="font-semibold text-destructive">
           {error}
@@ -163,9 +193,7 @@ export default function OrderScreen() {
                 <View className="items-center">
                   <View className={`h-7 w-7 items-center justify-center rounded-full border-2 ${i <= at ? "border-primary bg-primary" : "border-border"}`}>
                     {done ? (
-                      <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
-                        <Path d="M5 12.5l4.5 4.5L19 7.5" stroke={c.primaryForeground} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-                      </Svg>
+                      <Check size={16} color={c.primaryForeground} />
                     ) : i === at ? (
                       <View className="h-2.5 w-2.5 rounded-full bg-primary-foreground" />
                     ) : null}

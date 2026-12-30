@@ -39,14 +39,16 @@ export function createInvoice(input: {
   description: string;
   origin: string;
   orderId: string;
+  token: string;
 }) {
+  const paid = `${input.origin}/api/public/paid?order=${input.token}`;
   return call<Invoice>("/invoices", {
     amount: input.amount,
     currency: "SAR",
     description: input.description,
     callback_url: `${input.origin}/api/public/moyasar-callback`,
-    success_url: `${input.origin}/api/public/paid`,
-    back_url: `${input.origin}/api/public/paid`,
+    success_url: paid,
+    back_url: paid,
     expired_at: new Date(Date.now() + 20 * 60_000).toISOString(),
     metadata: { order_id: input.orderId },
   });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { settledPayment, type Invoice } from "./moyasar.server";
+import { paidPage } from "./paid-page";
 import {
   OrderError,
   normalizePhone,
@@ -126,5 +127,30 @@ describe("splitCalories", () => {
       calories: null,
     });
     expect(splitCalories(item).calories).toBeNull();
+  });
+});
+
+describe("paidPage", () => {
+  const order = {
+    orderNo: 1002,
+    total: 4800,
+    paymentStatus: "paid",
+    paymentExpired: false,
+    paymentUrl: null,
+    fulfilment: "delivery" as const,
+  };
+  it("shows the order number, and says paid only when it is", () => {
+    expect(paidPage(order, "t")).toMatch(/تم الدفع بنجاح[^]*1002[^]*48 ر.س/);
+    const unpaid = paidPage(
+      { ...order, paymentStatus: "pending", paymentUrl: 'https://x/"a' },
+      "t",
+    );
+    expect(unpaid).toContain('href="https://x/&quot;a"');
+    for (const page of [
+      unpaid,
+      paidPage({ ...order, paymentStatus: "pending", paymentExpired: true }),
+      paidPage(null),
+    ])
+      expect(page).not.toContain("تم الدفع بنجاح");
   });
 });
