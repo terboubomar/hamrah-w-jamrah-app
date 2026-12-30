@@ -50,6 +50,14 @@ export const retryRefundFn = createServerFn({ method: "POST" })
     return retryRefund(data.id);
   });
 
+export const confirmRecentPaymentsFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { assertStaff, confirmRecentPayments } = await import("./orders.server");
+    await assertStaff(context.userId);
+    return confirmRecentPayments();
+  });
+
 export const setStoreOpenFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(z.object({ isOpen: z.boolean() }))

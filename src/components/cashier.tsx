@@ -22,7 +22,13 @@ import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import { enableSound, ring } from "@/lib/alarm";
-import { checkStaff, moveOrderFn, retryRefundFn, setStoreOpenFn } from "@/lib/cashier.functions";
+import {
+  checkStaff,
+  confirmRecentPaymentsFn,
+  moveOrderFn,
+  retryRefundFn,
+  setStoreOpenFn,
+} from "@/lib/cashier.functions";
 import { formatSar, type OrderLine, type OrderStatus, type PaymentStatus } from "@/lib/orders";
 
 // The generated types know these tables only after Lovable applies database/schema.sql.
@@ -184,6 +190,18 @@ function Board() {
       return data as Order[];
     },
     // Realtime is the fast path. This catches anything missed while the connection was down.
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: true,
+  });
+
+  const confirmRecentPayments = useServerFn(confirmRecentPaymentsFn);
+  useQuery({
+    queryKey: ["recent-payments"],
+    queryFn: async () => {
+      const result = await confirmRecentPayments();
+      if (result.paid) void client.invalidateQueries({ queryKey: ["orders"] });
+      return result;
+    },
     refetchInterval: 30_000,
     refetchIntervalInBackground: true,
   });

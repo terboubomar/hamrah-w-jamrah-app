@@ -211,6 +211,28 @@ export async function confirmByInvoice(invoiceId: string) {
   if (found.data) await confirmPayment(found.data as OrderRow);
 }
 
+/** Finds orders that were paid while the customer's app was closed and Moyasar's callback never came. */
+export async function confirmRecentPayments() {
+  const since = new Date(Date.now() - 60 * 60_000).toISOString();
+  const pending = must(
+    await db
+      .from("orders")
+      .select("*")
+      .eq("payment_status", "pending")
+      .not("invoice_id", "is", null)
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(20),
+  ) as OrderRow[];
+  const results = await Promise.allSettled(pending.map(confirmPayment));
+  for (const result of results)
+    if (result.status === "rejected") console.error("payment check failed", result.reason);
+  return {
+    paid: results.filter((r) => r.status === "fulfilled" && r.value.order.payment_status === "paid")
+      .length,
+  };
+}
+
 export async function assertStaff(userId: string) {
   const row = await db.from("staff").select("user_id").eq("user_id", userId).maybeSingle();
   if (row.error) throw new Error(row.error.message);
