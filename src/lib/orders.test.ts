@@ -41,16 +41,11 @@ describe("priceCart", () => {
     expect(lines[0]).toMatchObject({ unit_price: 2000, choices: ["كبير"] });
   });
   it("keeps the note of its own item, and leaves out an empty one", () => {
-    const [entry] = line(["size:s"]);
-    const { lines } = priceCart(
-      [
-        { ...entry, note: "بدون بصل" },
-        { ...entry, note: "" },
-      ],
-      [item],
+    const noted = ["بدون بصل", ""].flatMap((note) =>
+      line(["size:s"]).map((entry) => ({ ...entry, note })),
     );
-    expect(lines[0].note).toBe("بدون بصل");
-    expect(lines[1]).not.toHaveProperty("note");
+    const { lines } = priceCart(noted, [item]);
+    expect(lines.map((l) => l.note)).toEqual(["بدون بصل", undefined]);
   });
   it.each([[[]], [["size:s", "size:l"]], [["size:x"]], [["size:s", "other:1"]]])(
     "refuses choices %j",
