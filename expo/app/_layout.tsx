@@ -1,12 +1,13 @@
 // Gesture handler must load before navigation modules (Expo Router requirement).
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import "../global.css";
+import { Cairo_400Regular, Cairo_700Bold, useFonts } from "@expo-google-fonts/cairo";
 import Constants from "expo-constants";
 import { Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { colorScheme } from "nativewind";
-import { useLayoutEffect } from "react";
-import { Platform } from "react-native";
+import { useEffect, useLayoutEffect } from "react";
+import { I18nManager, Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { LovablePreviewErrorReporter } from "../components/lovable-preview-error-reporter";
@@ -17,13 +18,23 @@ import { platformStackOptions } from "../components/native/stackOptions";
 import { OSBridge } from "../components/os/OSBridge";
 import { ExpandHost } from "../components/ui/ExpandCard";
 import { ReduceMotionSync, useEntranceReady } from "../lib/motion";
+import { loadSaved } from "../lib/store";
 import { navigationThemes, useAppColorScheme } from "../lib/theme";
 import { ToastHost } from "../components/ui/Toast";
 
 // Only Quick view has a document; the phone's type check has no DOM types.
 declare const document: {
-  documentElement: { classList: { toggle(token: string, force?: boolean): void } };
+  documentElement: { dir: string; lang: string; classList: { toggle(token: string, force?: boolean): void } };
 };
+
+// The app is Arabic only. Phones read this at the next launch; app.json forces it in new builds.
+if (Platform.OS === "web") {
+  document.documentElement.dir = "rtl";
+  document.documentElement.lang = "ar";
+} else if (!I18nManager.isRTL) {
+  I18nManager.allowRTL(true);
+  I18nManager.forceRTL(true);
+}
 
 const userInterfaceStyle = Constants.expoConfig?.userInterfaceStyle ?? "light";
 
@@ -57,6 +68,12 @@ export const unstable_settings = {
 export default function RootLayout() {
   const scheme = useAppColorScheme();
   const entranceReady = useEntranceReady();
+  // A font that fails to load must not block ordering, so an error also lets the app open.
+  const [fontsLoaded, fontError] = useFonts({ Cairo_400Regular, Cairo_700Bold });
+
+  useEffect(() => {
+    void loadSaved();
+  }, []);
 
   useLayoutEffect(() => {
     // Native applies app.json's userInterfaceStyle itself; on web nothing reads it, so seed NativeWind's store.
@@ -71,7 +88,7 @@ export default function RootLayout() {
   }, [scheme]);
 
   // A few milliseconds on Android and web, while storage answers which screens have had their entrance.
-  if (!entranceReady) return null;
+  if (!entranceReady || (!fontsLoaded && !fontError)) return null;
 
   return (
     // Native gesture components need this root, and Expo Router does not provide it.

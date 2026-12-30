@@ -1,0 +1,164 @@
+import { randomUUID } from "expo-crypto";
+import { useRouter } from "expo-router";
+import { useRef, useState } from "react";
+import { View, type TextInputProps } from "react-native";
+
+import { SegmentedControl } from "@/components/native";
+import { Quantity } from "@/components/quantity";
+import { Screen } from "@/components/screen";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
+import { Text } from "@/components/ui/Text";
+import { placeOrder } from "@/lib/api";
+import { cartTotal, loadMenu, sar, saveCustomer, saveOrder, setQuantity, useMenu, useStore } from "@/lib/store";
+
+// Same rule as the server: Saudi mobile, Arabic or Western digits, with or without +966.
+const validPhone = (value: string) =>
+  /^(00966|966|0)?5\d{8}$/.test(value.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/\D/g, ""));
+
+export default function CartScreen() {
+  const router = useRouter();
+  const menu = useMenu();
+  const { cart, customer } = useStore();
+  const [name, setName] = useState(customer.name);
+  const [phone, setPhone] = useState(customer.phone);
+  const [note, setNote] = useState("");
+  const [address, setAddress] = useState("");
+  const [fulfilment, setFulfilment] = useState<"pickup" | "delivery">("pickup");
+  const [showErrors, setShowErrors] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Same cart and details keep the same id, so a repeated tap or a retry cannot create a second order.
+  const request = useRef({ id: "", content: "" });
+
+  if (cart.length === 0)
+    return (
+      <Screen title="السلة">
+        <View className="items-center gap-4 py-12">
+          <Text variant="subtitle">سلتك فارغة</Text>
+          <Button onPress={() => router.replace("/")}>تصفح القائمة</Button>
+        </View>
+      </Screen>
+    );
+
+  const deliveryOn = menu?.settings.delivery_enabled ?? false;
+  const delivery = deliveryOn && fulfilment === "delivery";
+  const fee = delivery ? (menu?.settings.delivery_fee ?? 0) : 0;
+  const total = cartTotal(cart) + fee;
+  const nameError = name.trim() ? null : "اكتب اسمك.";
+  const phoneError = validPhone(phone) ? null : "اكتب رقم جوال سعودي يبدأ بـ 05.";
+  const addressError = delivery && address.trim().length < 5 ? "اكتب عنوان التوصيل." : null;
+  const closed = menu ? !menu.settings.is_open : false;
+  const unpayable = menu ? !menu.paymentReady : false;
+
+  async function submit() {
+    setShowErrors(true);
+    setError(null);
+    if (nameError || phoneError || addressError || busy) return;
+    setBusy(true);
+    const order = {
+      name: name.trim(),
+      phone,
+      fulfilment: delivery ? ("delivery" as const) : ("pickup" as const),
+      address: delivery ? address.trim() : undefined,
+      note: note.trim() || undefined,
+      items: cart.map((l) => ({ itemId: l.itemId, quantity: l.quantity, choiceIds: l.choiceIds })),
+    };
+    const content = JSON.stringify(order);
+    if (request.current.content !== content) request.current = { id: randomUUID(), content };
+    try {
+      const placed = await placeOrder({ requestId: request.current.id, ...order });
+      saveCustomer({ name: order.name, phone });
+      saveOrder(placed.token);
+      router.push({ pathname: "/order/[token]", params: { token: placed.token, pay: "1" } });
+    } catch (failed) {
+      setError((failed as Error).message);
+      void loadMenu();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Screen
+      title="السلة"
+      footer={
+        <View className="gap-2">
+          {error ? (
+            <Text accessibilityRole="alert" className="text-center font-semibold text-destructive">
+              {error}
+            </Text>
+          ) : null}
+          <Button disabled={busy || closed || unpayable} className={busy || closed || unpayable ? "opacity-50" : ""} onPress={() => void submit()}>
+            {closed ? "الفرع لا يستقبل الطلبات الآن" : unpayable ? "الدفع غير متاح الآن" : busy ? "جارٍ إرسال الطلب" : `الدفع  ${sar(total)}`}
+          </Button>
+        </View>
+      }
+    >
+      <View className="overflow-hidden rounded-card bg-card">
+        {cart.map((line, i) => (
+          <View key={line.key} className={`flex-row items-center gap-3 p-inset ${i ? "border-t border-border" : ""}`}>
+            <View className="flex-1">
+              <Text className="font-bold">{line.name}</Text>
+              {line.choiceNames.length ? <Text variant="caption">{line.choiceNames.join("، ")}</Text> : null}
+              <Text className="text-primary">{sar(line.unitPrice * line.quantity)}</Text>
+            </View>
+            <Quantity value={line.quantity} min={0} label={line.name} onChange={(next) => setQuantity(line.key, next)} />
+          </View>
+        ))}
+      </View>
+
+      <View className="gap-3">
+        <Text variant="subtitle">طريقة الاستلام</Text>
+        {deliveryOn ? (
+          <SegmentedControl
+            options={[
+              { value: "pickup", label: "استلام من الفرع" },
+              { value: "delivery", label: "توصيل" },
+            ]}
+            value={fulfilment}
+            onChange={setFulfilment}
+          />
+        ) : (
+          <Text className="text-muted-foreground">استلام من الفرع: القطيف، حي الزهراء، شارع الحارث التميمي</Text>
+        )}
+        {delivery ? <Field label="عنوان التوصيل" value={address} onChangeText={setAddress} maxLength={300} error={showErrors ? addressError : null} /> : null}
+      </View>
+
+      <View className="gap-4">
+        <Text variant="subtitle">بياناتك</Text>
+        <Field label="الاسم" value={name} onChangeText={setName} maxLength={60} autoComplete="name" textContentType="name" error={showErrors ? nameError : null} />
+        <Field label="رقم الجوال" value={phone} onChangeText={setPhone} maxLength={20} keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" error={showErrors ? phoneError : null} />
+        <Field label="ملاحظة للفرع (اختياري)" value={note} onChangeText={setNote} maxLength={300} />
+      </View>
+
+      <View className="gap-1">
+        {fee > 0 ? <Row label="رسوم التوصيل" value={sar(fee)} /> : null}
+        <Row label="الإجمالي" value={sar(total)} bold />
+      </View>
+    </Screen>
+  );
+}
+
+function Row({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
+  return (
+    <View className="flex-row justify-between">
+      <Text className={bold ? "text-lg font-bold" : ""}>{label}</Text>
+      <Text className={bold ? "text-lg font-bold" : ""}>{value}</Text>
+    </View>
+  );
+}
+
+function Field({ label, error, ...input }: TextInputProps & { label: string; error?: string | null }) {
+  return (
+    <View className="gap-1.5">
+      <Text className="font-semibold">{label}</Text>
+      <Input accessibilityLabel={label} {...input} className="bg-card" style={{ fontFamily: "Cairo_400Regular", textAlign: "right" }} />
+      {error ? (
+        <Text accessibilityRole="alert" className="text-sm text-destructive">
+          {error}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
