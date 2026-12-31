@@ -11,7 +11,7 @@ import { useThemeColors } from "@/lib/theme";
 
 type Pick = { key: string; item: MenuItem; choiceIds: string[]; choiceNames: string[] };
 
-/** A sideways row of items. A tap adds the item as shown; a `wide` card opens it instead. */
+/** A sideways row of items. A tap adds the item as shown; a `wide` card, or one with a choice still to make, opens instead. */
 export function ItemShelf({ title, picks, wide }: { title: string; picks: Pick[]; wide?: boolean }) {
   return (
     <View className="gap-3">
@@ -32,13 +32,14 @@ function Card({ id, item, choiceIds, choiceNames, wide }: Omit<Pick, "key"> & { 
   const c = useThemeColors();
   const inCart = useStore().cart.find((l) => l.key === id)?.quantity ?? 0;
   const price = item.price + item.options.reduce((sum, o) => sum + o.choices.reduce((s, ch) => s + (choiceIds.includes(`${o.id}:${ch.id}`) ? ch.price : 0), 0), 0);
+  const opens = wide || item.options.some((o) => o.choices.filter((ch) => choiceIds.includes(`${o.id}:${ch.id}`)).length < o.min);
   const details = wide ? item.description : choiceNames.join("، ");
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${wide ? "" : "أضف "}${item.name}${details ? `، ${details}` : ""}، ${sar(price)}${inCart && !wide ? `، في السلة ${inCart}` : ""}`}
+      accessibilityLabel={`${wide ? "" : opens ? "اختر " : "أضف "}${item.name}${details ? `، ${details}` : ""}، ${sar(price)}${inCart && !wide ? `، في السلة ${inCart}` : ""}`}
       onPress={() => {
-        if (wide) return router.push({ pathname: "/item/[id]", params: { id: item.id } });
+        if (opens) return router.push({ pathname: "/item/[id]", params: { id: item.id } });
         impact();
         addToCart(item, choiceIds, 1);
       }}

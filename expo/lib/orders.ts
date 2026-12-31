@@ -73,6 +73,17 @@ export function sectionPicks(menu: Menu | null, names: string[]) {
   return menu?.items.filter((item) => ids.includes(item.category_id)).map((item) => ({ key: item.id, item, choiceIds: [], choiceNames: [] })) ?? [];
 }
 
+// shortcut: matched by name like the sections above; an item renamed on the menu leaves the list until its name is changed here.
+const MEAL_WITH = ["الساندوتشات", "المشاوى"];
+const MEAL_ADDS = ["بطاطس", "مشروب غازي", "ثومية"];
+
+/** What turns this item into a meal, each at its own menu price. Empty for offers, plates and sides. */
+export function mealAdds(menu: Menu | null, item: MenuItem) {
+  const section = menu?.categories.find((category) => category.id === item.category_id);
+  if (!section || !MEAL_WITH.includes(section.name)) return [];
+  return MEAL_ADDS.flatMap((name) => menu?.items.find((i) => i.name === name && i.options.every((o) => o.min === 0)) ?? []);
+}
+
 export const clock = (time: string | number) => new Date(time).toLocaleTimeString("ar-SA-u-nu-latn", { hour: "numeric", minute: "2-digit" });
 
 /** "اليوم", "أمس" or the date, in the Gregorian calendar the receipts use. */
@@ -96,6 +107,13 @@ export const steps = (o: CustomerOrder) => {
 /** How many of the four steps are behind the customer, minus one. -1 before payment and after a refusal. */
 export const reached = (o: CustomerOrder) => (o.paymentStatus === "pending" ? -1 : { new: 0, accepted: 1, ready: 2, collected: 3, rejected: -1 }[o.status]);
 
+/** When the kitchen expects to finish, from the minutes the cashier chose. Null when unknown or already past. */
+export function readyAt(o: CustomerOrder) {
+  if (o.status !== "accepted" || !o.readyMinutes || !o.times?.accepted) return null;
+  const at = Date.parse(o.times.accepted) + o.readyMinutes * 60_000;
+  return at > Date.now() ? at : null;
+}
+
 export function describe(o: CustomerOrder): { title: string; detail?: string } {
   if (o.paymentExpired) return { title: "انتهت مهلة الدفع", detail: "لم يُخصم أي مبلغ." };
   if (o.paymentStatus === "pending") return { title: "بانتظار الدفع", detail: "يصل طلبك للفرع بعد إتمام الدفع." };
@@ -103,8 +121,8 @@ export function describe(o: CustomerOrder): { title: string; detail?: string } {
     case "new":
       return { title: "وصل طلبك للفرع", detail: "بانتظار تأكيد الفرع." };
     case "accepted": {
-      const at = o.readyMinutes && o.times?.accepted ? Date.parse(o.times.accepted) + o.readyMinutes * 60_000 : null;
-      return { title: "طلبك قيد التحضير", detail: !at ? "نخبرك فور جاهزيته." : at > Date.now() ? `يجهز الساعة ${clock(at)} تقريبًا.` : "اقترب موعد جاهزيته." };
+      const at = readyAt(o);
+      return { title: "طلبك قيد التحضير", detail: at ? `يجهز الساعة ${clock(at)} تقريبًا.` : o.readyMinutes ? "اقترب موعد جاهزيته." : "نخبرك فور جاهزيته." };
     }
     case "ready":
       return o.fulfilment === "delivery" ? { title: "طلبك جاهز", detail: "بانتظار المندوب." } : { title: "طلبك جاهز", detail: `أعطِ الكاشير رقم الطلب ${o.orderNo}.` };

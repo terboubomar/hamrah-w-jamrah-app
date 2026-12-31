@@ -5,6 +5,7 @@ import { FlatList, type LayoutChangeEvent, Platform, Pressable, RefreshControl, 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CartBar } from "@/components/cart-bar";
+import { FavouriteButton } from "@/components/favourite";
 import { Icon } from "@/components/icon";
 import { ItemShelf } from "@/components/item-shelf";
 import { ActiveOrder } from "@/components/order-cards";
@@ -26,9 +27,12 @@ export default function MenuScreen() {
   const c = useThemeColors();
   const still = useReduceMotion();
   const menu = useMenu();
-  const { menuError, cart, branch, service, address } = useStore();
+  const { menuError, cart, branch, service, address, favourites } = useStore();
   const { orders, active: running } = useOrders();
-  const picks = useMemo(() => (menu ? recentPicks(orders, menu) : []), [orders, menu]);
+  const saved = favourites.flatMap((id) => menu?.items.find((i) => i.id === id) ?? []);
+  const recent = useMemo(() => (menu ? recentPicks(orders, menu) : []), [orders, menu]);
+  // A pick without choices has its item's id as its key.
+  const picks = recent.filter((p) => !favourites.includes(p.key));
   const [refreshing, setRefreshing] = useState(false);
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -89,6 +93,8 @@ export default function MenuScreen() {
         className="flex-1"
         onScroll={({ nativeEvent: e }) => follow(e.contentOffset.y, e.contentOffset.y + e.layoutMeasurement.height >= e.contentSize.height - 4)}
         scrollEventThrottle={32}
+        // Saving a favourite adds a shelf at the top; what the customer is reading stays where it is.
+        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
         contentContainerStyle={{ ...readable, flexGrow: 1, padding: 20, paddingBottom: 32 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.primary} />}
       >
@@ -129,6 +135,11 @@ export default function MenuScreen() {
             ))}
           </View>
         ) : null}
+        {saved.length ? (
+          <View className="pb-8">
+            <ItemShelf title="مفضلتي" picks={saved.map((item) => ({ key: item.id, item, choiceIds: [], choiceNames: [] }))} />
+          </View>
+        ) : null}
         {picks.length ? (
           <View className="pb-8">
             <ItemShelf title="اطلب مجددًا" picks={picks} />
@@ -152,7 +163,8 @@ export default function MenuScreen() {
   );
 }
 
-function Categories({ sections, current, onPick }: { sections: { id: string; name: string }[]; current: string | null; onPick: (id: string) => void }) {
+function Categories({ sections, current, onPick }: { sections: { id: string; name: string; items: MenuItem[] }[]; current: string | null; onPick: (id: string) => void }) {
+  const c = useThemeColors();
   const bar = useRef<FlatList>(null);
   const tabs = useRef<Record<string, ComponentRef<typeof View> | null>>({});
   const index = sections.findIndex((s) => s.id === current);
@@ -181,6 +193,7 @@ function Categories({ sections, current, onPick }: { sections: { id: string; nam
       contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 10, gap: 6 }}
       renderItem={({ item }) => {
         const on = item.id === current;
+        const photo = item.items.find((i: MenuItem) => i.image_url)?.image_url;
         return (
           <Pressable
             ref={(node) => {
@@ -189,9 +202,14 @@ function Categories({ sections, current, onPick }: { sections: { id: string; nam
             accessibilityRole="tab"
             aria-selected={on}
             onPress={() => onPick(item.id)}
-            className={`min-h-[44px] justify-center rounded-full px-5 ${on ? "bg-primary" : "active:bg-muted"}`}
+            className="min-w-[76px] items-center gap-0.5 px-1 active:opacity-60"
           >
-            <Text className={`font-bold ${on ? "text-primary-foreground" : ""}`}>{item.name}</Text>
+            <View className={`rounded-full border-2 p-0.5 ${on ? "border-primary" : "border-border"}`}>
+              <View className="h-14 w-14 items-center justify-center overflow-hidden rounded-full bg-muted">
+                {photo ? <Image source={photo} style={{ width: 56, height: 56 }} contentFit="cover" transition={150} /> : <Icon name="fork.knife" size={24} color={c.primary} />}
+              </View>
+            </View>
+            <Text className={`text-sm font-bold ${on ? "text-primary" : ""}`}>{item.name}</Text>
           </Pressable>
         );
       }}
@@ -230,7 +248,8 @@ function ItemCard({ item, inCart }: { item: MenuItem; inCart: number }) {
         </View>
         {item.image_url ? <Image source={item.image_url} style={{ width: 128, minHeight: 128 }} contentFit="cover" transition={150} /> : null}
       </Pressable>
-      <View pointerEvents="box-none" className={item.image_url ? "absolute bottom-2 end-2" : "justify-center pe-3"}>
+      <View pointerEvents="box-none" className={item.image_url ? "absolute bottom-2 end-2 top-2 justify-between" : "justify-center pe-3"}>
+        <FavouriteButton item={item} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${quick ? "أضف" : "اختر"} ${item.name}${inCart ? `، في السلة ${inCart}` : ""}`}

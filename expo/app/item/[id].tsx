@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 
+import { FavouriteButton } from "@/components/favourite";
 import { Field } from "@/components/field";
 import { Quantity } from "@/components/quantity";
 import { Screen } from "@/components/screen";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import type { MenuItem, MenuOption } from "@/lib/api";
 import { success } from "@/lib/haptics";
+import { mealAdds } from "@/lib/orders";
 import { addToCart, type CartLine, sar, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
@@ -33,6 +35,7 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
   const router = useRouter();
   const [quantity, setQuantity] = useState(editing?.quantity ?? 1);
   const [picked, setPicked] = useState<string[]>(editing?.choiceIds ?? []);
+  const [adds, setAdds] = useState<string[]>([]);
   const [note, setNote] = useState(editing?.note ?? "");
 
   const inOption = (option: MenuOption) => picked.filter((p) => option.choices.some((ch) => p === `${option.id}:${ch.id}`));
@@ -41,6 +44,11 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
     (sum, o) => sum + o.choices.reduce((s, ch) => s + (picked.includes(`${o.id}:${ch.id}`) ? ch.price : 0), 0),
     0,
   );
+
+  // The line being edited is already in the cart, next to whatever was added with it.
+  const menu = useMenu();
+  const meal = editing ? [] : mealAdds(menu, item);
+  const added = meal.filter((a) => adds.includes(a.id));
 
   function toggle(option: MenuOption, choiceId: string) {
     const value = `${option.id}:${choiceId}`;
@@ -68,17 +76,21 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
             onPress={() => {
               success();
               addToCart(item, picked, quantity, note.trim(), editing?.key);
+              for (const add of added) addToCart(add, [], quantity);
               router.back();
             }}
           >
-            {missing ? `اختر ${missing.name}` : `${editing ? "حفظ التعديل" : "أضف للسلة"}  ${sar((item.price + extras) * quantity)}`}
+            {missing ? `اختر ${missing.name}` : `${editing ? "حفظ التعديل" : "أضف للسلة"}  ${sar((item.price + extras + added.reduce((sum, a) => sum + a.price, 0)) * quantity)}`}
           </Button>
         </View>
       }
     >
       {item.image_url ? <Image source={item.image_url} style={{ width: "100%", aspectRatio: 1.15, borderRadius: 28 }} transition={150} contentFit="cover" /> : null}
       <View className="gap-1">
-        <Text className="text-3xl font-bold leading-[44px]">{item.name}</Text>
+        <View className="flex-row items-start gap-3">
+          <Text className="flex-1 text-3xl font-bold leading-[44px]">{item.name}</Text>
+          <FavouriteButton item={item} />
+        </View>
         {item.description ? <Text className="text-muted-foreground">{item.description}</Text> : null}
         <View className="flex-row items-baseline gap-4">
           <Text className="text-lg font-bold text-primary">{sar(item.price)}</Text>
@@ -117,6 +129,36 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
           </View>
         </View>
       ))}
+      {meal.length ? (
+        <View className="gap-3">
+          <View className="flex-row items-baseline justify-between">
+            <Text variant="subtitle">كمّلها وجبة</Text>
+            <Text variant="caption">{quantity > 1 ? `${quantity} من كل إضافة` : "اختياري"}</Text>
+          </View>
+          <View className="overflow-hidden rounded-card bg-card">
+            {meal.map((add, i) => {
+              const on = adds.includes(add.id);
+              return (
+                <Pressable
+                  key={add.id}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={`${add.name}، ${sar(add.price)}`}
+                  aria-checked={on}
+                  onPress={() => setAdds(on ? adds.filter((a) => a !== add.id) : [...adds, add.id])}
+                  className={`min-h-[72px] flex-row items-center gap-3 px-inset py-2 active:bg-muted ${i ? "border-t border-border" : ""}`}
+                >
+                  {add.image_url ? <Image source={add.image_url} style={{ width: 56, height: 56, borderRadius: 14 }} contentFit="cover" transition={150} /> : null}
+                  <Text className="flex-1 font-bold">{add.name}</Text>
+                  <Text className="text-muted-foreground">{`+ ${sar(add.price)}`}</Text>
+                  <View className={`h-6 w-6 items-center justify-center rounded-md border-2 ${on ? "border-primary bg-primary" : "border-muted-foreground"}`}>
+                    {on ? <View className="h-2 w-2 rounded-sm bg-primary-foreground" /> : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
       <Field
         label="ملاحظة على الصنف (اختياري)"
         placeholder="مثال: الصوص على جنب"

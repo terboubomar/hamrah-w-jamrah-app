@@ -31,6 +31,8 @@ type State = {
   menu: Menu | null;
   menuError: string | null;
   cart: CartLine[];
+  /** Ids of the items the customer saved on this phone, newest first. */
+  favourites: string[];
   /** This phone's orders, newest first. */
   orders: SavedOrder[];
   /** False until storage has answered, so an empty list is not shown as "no orders" too early. */
@@ -46,12 +48,13 @@ type State = {
 const LAST_ORDER = "hamrah.last-order";
 const ORDERS = "hamrah.orders";
 const OFFERS = "hamrah.offers";
+const FAVOURITES = "hamrah.favourites";
 const KEPT_ORDERS = 40;
 const CUSTOMER = "hamrah.customer";
 const ADDRESS = "hamrah.address";
 const MENU = "hamrah.menu";
 
-let state: State = { address: null, place: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], orders: [], loaded: false, customer: { name: "", phone: "" }, offers: false, session: null };
+let state: State = { address: null, place: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], favourites: [], orders: [], loaded: false, customer: { name: "", phone: "" }, offers: false, session: null };
 const listeners = new Set<() => void>();
 function set(next: Partial<State>) {
   state = { ...state, ...next };
@@ -83,14 +86,15 @@ export async function loadMenu() {
 }
 
 export async function loadSaved() {
-  const [last, orders, customer, address, menu, offers, session] = await Promise.all([
-    ...[LAST_ORDER, ORDERS, CUSTOMER, ADDRESS, MENU, OFFERS].map((key) => AsyncStorage.getItem(key)),
+  const [last, orders, customer, address, menu, offers, favourites, session] = await Promise.all([
+    ...[LAST_ORDER, ORDERS, CUSTOMER, ADDRESS, MENU, OFFERS, FAVOURITES].map((key) => AsyncStorage.getItem(key)),
     secret.get(),
   ]);
   const saved: SavedOrder[] = orders ? JSON.parse(orders) : last ? [{ token: last, placedAt: 0, lines: null, seen: null }] : [];
   set({
     loaded: true,
     offers: offers === "1",
+    ...(favourites ? { favourites: JSON.parse(favourites) as string[] } : {}),
     // A notification may have opened an order before storage answered.
     orders: newestFirst([...state.orders, ...saved.filter((o) => !state.orders.some((s) => s.token === o.token))]),
     ...(session ? { session: JSON.parse(session) as Session } : {}),
@@ -211,6 +215,12 @@ export async function reorder(order: SavedOrder): Promise<{ added: number; missi
   return { added, missing };
 }
 
+export function toggleFavourite(id: string) {
+  const favourites = state.favourites.includes(id) ? state.favourites.filter((f) => f !== id) : [id, ...state.favourites];
+  set({ favourites });
+  void AsyncStorage.setItem(FAVOURITES, JSON.stringify(favourites));
+}
+
 export function saveOffers(offers: boolean) {
   set({ offers });
   void AsyncStorage.setItem(OFFERS, offers ? "1" : "0");
@@ -244,11 +254,11 @@ export function signOut() {
   void secret.remove();
 }
 
-/** Removes the customer from this phone: details, address, cart and order history. */
+/** Removes the customer from this phone: details, address, cart, favourites and order history. */
 export function forgetCustomer() {
   signOut();
-  set({ customer: { name: "", phone: "" }, address: null, place: null, cart: [], orders: [] });
-  void AsyncStorage.multiRemove([CUSTOMER, ADDRESS, ORDERS, LAST_ORDER]);
+  set({ customer: { name: "", phone: "" }, address: null, place: null, cart: [], favourites: [], orders: [] });
+  void AsyncStorage.multiRemove([CUSTOMER, ADDRESS, ORDERS, LAST_ORDER, FAVOURITES]);
 }
 
 export const choosePlace = (place: Place) => set({ place });
