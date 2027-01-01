@@ -17,7 +17,7 @@ import { impact } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { useReduceMotion } from "@/lib/motion";
 import { recentPicks } from "@/lib/orders";
-import { addressText, addToCart, loadMenu, sar, useMenu, useStore } from "@/lib/store";
+import { addressText, addToCart, loadMenu, sar, useMenu, useStore, usualNote } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 import { useOrders } from "@/lib/use-orders";
 
@@ -256,7 +256,7 @@ function ItemCard({ item, inCart, line }: { item: MenuItem; inCart: number; line
           onPress={() => {
             if (!quick) return open();
             impact();
-            addToCart(item, [], 1);
+            addToCart(item, [], 1, usualNote(item));
           }}
           className={`h-11 w-11 items-center justify-center rounded-full active:opacity-70 ${inCart ? "bg-primary" : "border border-border bg-background"}`}
         >

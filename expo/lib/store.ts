@@ -5,7 +5,7 @@ import { Platform } from "react-native";
 
 import { type ApiError, type CustomerOrder, getMenu, getMyOrders, getOrder, type Menu, type MenuItem } from "./api";
 import { branches, type Branch, type Place } from "./branches";
-import { isSettled, linesOf, resolveLine, type SavedLine, type SavedOrder } from "./orders";
+import { type Car, isSettled, joinNote, linesOf, removable, resolveLine, type SavedLine, type SavedOrder } from "./orders";
 
 // One small store for the menu, the cart, the customer's details and their orders.
 
@@ -33,6 +33,10 @@ type State = {
   cart: CartLine[];
   /** Ids of the items the customer saved on this phone, newest first. */
   favourites: string[];
+  /** What the customer always leaves out of sandwiches. */
+  dislikes: string[];
+  /** The car the branch brings orders to, and whether the customer last asked for that. */
+  car: Car;
   /** This phone's orders, newest first. */
   orders: SavedOrder[];
   /** False until storage has answered, so an empty list is not shown as "no orders" too early. */
@@ -49,12 +53,14 @@ const LAST_ORDER = "hamrah.last-order";
 const ORDERS = "hamrah.orders";
 const OFFERS = "hamrah.offers";
 const FAVOURITES = "hamrah.favourites";
+const DISLIKES = "hamrah.dislikes";
+const CAR = "hamrah.car";
 const KEPT_ORDERS = 40;
 const CUSTOMER = "hamrah.customer";
 const ADDRESS = "hamrah.address";
 const MENU = "hamrah.menu";
 
-let state: State = { address: null, place: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], favourites: [], orders: [], loaded: false, customer: { name: "", phone: "" }, offers: false, session: null };
+let state: State = { address: null, place: null, branch: branches[0], service: "pickup", menu: null, menuError: null, cart: [], favourites: [], dislikes: [], car: { on: false, model: "", plate: "" }, orders: [], loaded: false, customer: { name: "", phone: "" }, offers: false, session: null };
 const listeners = new Set<() => void>();
 function set(next: Partial<State>) {
   state = { ...state, ...next };
@@ -86,8 +92,8 @@ export async function loadMenu() {
 }
 
 export async function loadSaved() {
-  const [last, orders, customer, address, menu, offers, favourites, session] = await Promise.all([
-    ...[LAST_ORDER, ORDERS, CUSTOMER, ADDRESS, MENU, OFFERS, FAVOURITES].map((key) => AsyncStorage.getItem(key)),
+  const [last, orders, customer, address, menu, offers, favourites, dislikes, car, session] = await Promise.all([
+    ...[LAST_ORDER, ORDERS, CUSTOMER, ADDRESS, MENU, OFFERS, FAVOURITES, DISLIKES, CAR].map((key) => AsyncStorage.getItem(key)),
     secret.get(),
   ]);
   const saved: SavedOrder[] = orders ? JSON.parse(orders) : last ? [{ token: last, placedAt: 0, lines: null, seen: null }] : [];
@@ -95,6 +101,8 @@ export async function loadSaved() {
     loaded: true,
     offers: offers === "1",
     ...(favourites ? { favourites: JSON.parse(favourites) as string[] } : {}),
+    ...(dislikes ? { dislikes: JSON.parse(dislikes) as string[] } : {}),
+    ...(car ? { car: JSON.parse(car) as Car } : {}),
     // A notification may have opened an order before storage answered.
     orders: newestFirst([...state.orders, ...saved.filter((o) => !state.orders.some((s) => s.token === o.token))]),
     ...(session ? { session: JSON.parse(session) as Session } : {}),
@@ -138,6 +146,19 @@ export function addToCart(item: MenuItem, choiceIds: string[], quantity: number,
   set({ cart: same && replacing ? cart.filter((l) => l.key !== replacing) : cart });
 }
 
+/** The note a one-tap add carries: what this customer always leaves out. */
+export const usualNote = (item: MenuItem) => joinNote(removable(state.menu, item).filter((part) => state.dislikes.includes(part)), "");
+
+export function saveDislikes(dislikes: string[]) {
+  set({ dislikes });
+  void AsyncStorage.setItem(DISLIKES, JSON.stringify(dislikes));
+}
+
+export function saveCar(car: Car) {
+  set({ car });
+  void AsyncStorage.setItem(CAR, JSON.stringify(car));
+}
+
 export function setQuantity(key: string, quantity: number) {
   set({
     cart: quantity < 1 ? state.cart.filter((l) => l.key !== key) : state.cart.map((l) => (l.key === key ? { ...l, quantity } : l)),
@@ -158,11 +179,11 @@ function keepOrders(orders: SavedOrder[]) {
 }
 
 /** Remembers the order just placed, with the choices it needs to be ordered again. */
-export function addOrder(token: string) {
+export function addOrder(token: string, toCar = false) {
   if (state.orders.some((o) => o.token === token)) return;
   const lines = state.cart.map(({ itemId, name, choiceIds, choiceNames, note, quantity }): SavedLine => ({ itemId, name, choiceIds, choiceNames, note, quantity }));
   const address = state.service === "delivery" && state.address ? addressText(state.address) : undefined;
-  keepOrders([{ token, placedAt: Date.now(), lines, address, seen: null }, ...state.orders]);
+  keepOrders([{ token, placedAt: Date.now(), lines, address, toCar, seen: null }, ...state.orders]);
 }
 
 /** Stores what the branch last said about an order. One that was never paid is forgotten. */
@@ -254,11 +275,11 @@ export function signOut() {
   void secret.remove();
 }
 
-/** Removes the customer from this phone: details, address, cart, favourites and order history. */
+/** Removes the customer from this phone: details, address, car, cart, favourites, dislikes and order history. */
 export function forgetCustomer() {
   signOut();
-  set({ customer: { name: "", phone: "" }, address: null, place: null, cart: [], favourites: [], orders: [] });
-  void AsyncStorage.multiRemove([CUSTOMER, ADDRESS, ORDERS, LAST_ORDER, FAVOURITES]);
+  set({ customer: { name: "", phone: "" }, address: null, place: null, cart: [], favourites: [], dislikes: [], car: { on: false, model: "", plate: "" }, orders: [] });
+  void AsyncStorage.multiRemove([CUSTOMER, ADDRESS, ORDERS, LAST_ORDER, FAVOURITES, DISLIKES, CAR]);
 }
 
 export const choosePlace = (place: Place) => set({ place });

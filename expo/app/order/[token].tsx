@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { dismissBrowser, openBrowserAsync } from "expo-web-browser";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, BackHandler, Platform, View } from "react-native";
+import { ActivityIndicator, AppState, BackHandler, Linking, Platform, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import { BranchHeader } from "@/components/branch-actions";
@@ -118,6 +118,7 @@ export default function OrderScreen() {
   const delivery = order.fulfilment === "delivery";
   const at = reached(order);
   const due = readyAt(order);
+  const toCar = Boolean(saved?.toCar) && (at === 1 || at === 2);
   const over = order.status === "collected" || order.status === "rejected";
 
   return (
@@ -131,6 +132,10 @@ export default function OrderScreen() {
           <Button className="min-h-[52px]" onPress={() => router.replace("/cart")}>
             العودة للسلة
           </Button>
+        ) : toCar ? (
+          <Button className="min-h-[52px]" accessibilityLabel={`وصلت، اتصل بالفرع ${branch.phone}`} onPress={() => void Linking.openURL(`tel:${branch.phone}`)}>
+            وصلت، اتصل بالفرع
+          </Button>
         ) : over && saved ? (
           <ReorderButton order={saved} variant="default" />
         ) : undefined
@@ -143,7 +148,7 @@ export default function OrderScreen() {
             {/* At the counter the number is all the cashier needs, so it is the biggest thing here. */}
             {at === 2 && !delivery ? (
               <>
-                <Text className="text-white">أعطِ الكاشير رقم الطلب</Text>
+                <Text className="text-white">{toCar ? "اتصل عند وصولك واذكر رقم الطلب" : "أعطِ الكاشير رقم الطلب"}</Text>
                 <Text className="self-start text-5xl font-bold leading-[68px] text-white">{order.orderNo}</Text>
               </>
             ) : detail ? (

@@ -1,5 +1,5 @@
 export type Place = { lat: number; lng: number };
-export type Branch = Place & { id: string; name: string; address: string; hours: string; phone: string };
+export type Branch = Place & { id: string; name: string; address: string; hours: string; phone: string; toCar: boolean };
 
 // Position, phone and hours are the ones the brand keeps on its Google Maps listing (December 2026).
 // A new branch is one more entry here.
@@ -10,6 +10,8 @@ export const branches: [Branch, ...Branch[]] = [
     address: "شارع الحارث التميمي",
     hours: "يوميًا من 6:00\u00A0مساءً إلى 3:00\u00A0فجرًا",
     phone: "0567756213",
+    // Staff bring orders out to cars. Set to false to hide the choice.
+    toCar: true,
     lat: 26.5840098,
     lng: 50.0150492,
   },

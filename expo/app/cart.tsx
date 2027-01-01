@@ -15,9 +15,9 @@ import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { type ApiError, placeOrder } from "@/lib/api";
 import { pinLink } from "@/lib/branches";
-import { sectionPicks, SIDES } from "@/lib/orders";
+import { carNote, sectionPicks, SIDES } from "@/lib/orders";
 import { digitsOf, validPhone } from "@/lib/phone";
-import { addOrder, addressText, type CartLine, cartTotal, loadMenu, sar, saveCustomer, setQuantity, signOut, useMenu, useStore } from "@/lib/store";
+import { addOrder, addressText, type CartLine, cartTotal, loadMenu, sar, saveCar, saveCustomer, setQuantity, signOut, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
 export default function CartScreen() {
@@ -26,7 +26,7 @@ export default function CartScreen() {
   const { missing } = useLocalSearchParams<{ missing?: string }>();
   const menu = useMenu();
   const c = useThemeColors();
-  const { cart, customer, branch, service, address, session } = useStore();
+  const { cart, customer, branch, service, address, session, car } = useStore();
   const [name, setName] = useState(customer.name);
   const [typed, setPhone] = useState(customer.phone);
   // A returning customer confirms their details at a glance instead of meeting a form.
@@ -61,6 +61,8 @@ export default function CartScreen() {
   const delivery = deliveryOn && service === "delivery";
   const fee = delivery ? (menu?.settings.delivery_fee ?? 0) : 0;
   const total = cartTotal(cart) + fee;
+  const toCar = branch.toCar && !delivery && car.on;
+  const carError = toCar && !(car.model.trim() && car.plate.trim()) ? "اكتب نوع السيارة ولونها ورقم اللوحة." : null;
   const nameError = name.trim() ? null : "اكتب اسمك.";
   const phoneError = mustSignIn || validPhone(phone) ? null : "اكتب رقم جوال سعودي يبدأ بـ 05.";
   const closed = menu ? !menu.settings.is_open : false;
@@ -70,7 +72,7 @@ export default function CartScreen() {
     setShowErrors(true);
     setError(null);
     if (nameError || phoneError) setKnown(false);
-    if (nameError || phoneError || busy) return;
+    if (nameError || phoneError || carError || busy) return;
     if (delivery && !address) return router.push({ pathname: "/address", params: { from: "cart" } });
     if (mustSignIn) {
       saveCustomer({ ...customer, name: name.trim() });
@@ -84,7 +86,7 @@ export default function CartScreen() {
       fulfilment: delivery ? ("delivery" as const) : ("pickup" as const),
       // The driver opens the link; the cashier reads the words.
       address: delivery && address ? `${addressText(address)}\n${pinLink(address.place)}` : undefined,
-      note: note.trim() || undefined,
+      note: [toCar && carNote({ ...car, model: car.model.trim(), plate: car.plate.trim() }), note.trim()].filter(Boolean).join("\n") || undefined,
       items: cart.map((l) => ({ itemId: l.itemId, quantity: l.quantity, choiceIds: l.choiceIds, note: l.note })),
     };
     const content = JSON.stringify(order);
@@ -92,7 +94,7 @@ export default function CartScreen() {
     try {
       const placed = await placeOrder({ requestId: request.current.id, ...order });
       saveCustomer({ name: order.name, phone });
-      addOrder(placed.token);
+      addOrder(placed.token, toCar);
       router.push({ pathname: "/order/[token]", params: { token: placed.token, pay: "1" } });
     } catch (failed) {
       if ((failed as ApiError).code === "sign_in_required") signOut();
@@ -108,9 +110,9 @@ export default function CartScreen() {
       title="السلة"
       footer={
         <View className="gap-2">
-          {error ? (
+          {error || (showErrors && carError) ? (
             <Text accessibilityRole="alert" className="text-center font-semibold text-destructive">
-              {error}
+              {error || carError}
             </Text>
           ) : null}
           {fee > 0 && !closed && !unpayable ? <Text variant="caption" className="text-center">{`يشمل رسوم التوصيل ${sar(fee)}`}</Text> : null}
@@ -149,6 +151,30 @@ export default function CartScreen() {
             <Text className="font-bold text-primary">تغيير</Text>
           </Pressable>
         </View>
+        {branch.toCar && !delivery ? (
+          <>
+            <View accessibilityRole="radiogroup" className="flex-row rounded-control bg-muted p-1">
+              {[false, true].map((on) => (
+                <Pressable
+                  key={String(on)}
+                  accessibilityRole="radio"
+                  aria-checked={car.on === on}
+                  onPress={() => saveCar({ ...car, on })}
+                  className={`min-h-[44px] flex-1 items-center justify-center rounded-xl ${car.on === on ? "bg-background" : ""}`}
+                >
+                  <Text className={car.on === on ? "font-bold" : "text-muted-foreground"}>{on ? "إلى سيارتي" : "من داخل الفرع"}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {car.on ? (
+              <>
+                <Field label="نوع السيارة ولونها" placeholder="مثال: كامري بيضاء" value={car.model} onChangeText={(model) => saveCar({ ...car, model })} maxLength={40} error={showErrors && !car.model.trim() ? "اكتب نوع السيارة ولونها." : null} />
+                <Field label="رقم اللوحة" placeholder="مثال: أ ب ج 1234" value={car.plate} onChangeText={(plate) => saveCar({ ...car, plate })} maxLength={20} error={showErrors && !car.plate.trim() ? "اكتب رقم اللوحة." : null} />
+                <Text variant="caption">عند وصولك اتصل بالفرع من صفحة الطلب، ونخرج لك بطلبك.</Text>
+              </>
+            ) : null}
+          </>
+        ) : null}
       </View>
 
       <View className="gap-4">
@@ -178,7 +204,7 @@ export default function CartScreen() {
             )}
           </>
         )}
-        <Field label="ملاحظة على الطلب كامل (اختياري)" value={note} onChangeText={setNote} maxLength={300} />
+        <Field label="ملاحظة على الطلب كامل (اختياري)" value={note} onChangeText={setNote} maxLength={200} />
       </View>
 
       <View className="gap-3">

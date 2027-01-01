@@ -1,7 +1,7 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { BellRing, Phone, Store, Truck, VolumeX } from "lucide-react";
+import { BellRing, Car, Phone, Store, Truck, VolumeX } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -380,6 +380,10 @@ function OrderCard({ order }: { order: Order }) {
     hour: "numeric",
     minute: "2-digit",
   });
+  // The app starts the note with this line when the order goes out to a car.
+  const [first = "", ...rest] = order.note?.split("\n") ?? [];
+  const toCar = first.startsWith("استلام من السيارة: ") ? first : null;
+  const note = toCar ? rest.join("\n") : order.note;
   const DeliveryIcon = order.fulfilment === "delivery" ? Truck : Store;
 
   return (
@@ -408,7 +412,13 @@ function OrderCard({ order }: { order: Order }) {
           </li>
         ))}
       </ul>
-      {order.note && <p className="rounded-lg bg-muted p-3 font-semibold">ملاحظة: {order.note}</p>}
+      {toCar && (
+        <p className="flex items-center gap-2 rounded-lg bg-primary p-3 text-lg font-bold text-primary-foreground">
+          <Car aria-hidden className="size-6 shrink-0" />
+          {toCar}
+        </p>
+      )}
+      {note && <p className="rounded-lg bg-muted p-3 font-semibold">ملاحظة: {note}</p>}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="font-semibold">{order.customer_name}</span>
         <a

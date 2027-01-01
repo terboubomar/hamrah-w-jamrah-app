@@ -6,7 +6,7 @@ import { Icon } from "@/components/icon";
 import { Text } from "@/components/ui/Text";
 import type { MenuItem } from "@/lib/api";
 import { impact } from "@/lib/haptics";
-import { addToCart, sar, useStore } from "@/lib/store";
+import { addToCart, sar, useStore, usualNote } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
 type Pick = { key: string; item: MenuItem; choiceIds: string[]; choiceNames: string[] };
@@ -30,7 +30,9 @@ export function ItemShelf({ title, picks, wide }: { title: string; picks: Pick[]
 function Card({ id, item, choiceIds, choiceNames, wide }: Omit<Pick, "key"> & { id: string; wide?: boolean }) {
   const router = useRouter();
   const c = useThemeColors();
-  const inCart = useStore().cart.find((l) => l.key === id)?.quantity ?? 0;
+  const { cart } = useStore();
+  const note = usualNote(item);
+  const inCart = cart.find((l) => l.key === (note ? `${id}|${note}` : id))?.quantity ?? 0;
   const price = item.price + item.options.reduce((sum, o) => sum + o.choices.reduce((s, ch) => s + (choiceIds.includes(`${o.id}:${ch.id}`) ? ch.price : 0), 0), 0);
   const opens = wide || item.options.some((o) => o.choices.filter((ch) => choiceIds.includes(`${o.id}:${ch.id}`)).length < o.min);
   const details = wide ? item.description : choiceNames.join("، ");
@@ -41,7 +43,7 @@ function Card({ id, item, choiceIds, choiceNames, wide }: Omit<Pick, "key"> & { 
       onPress={() => {
         if (opens) return router.push({ pathname: "/item/[id]", params: { id: item.id } });
         impact();
-        addToCart(item, choiceIds, 1);
+        addToCart(item, choiceIds, 1, note);
       }}
       className={`active:opacity-80 ${wide ? "w-72" : "w-40"}`}
     >

@@ -1,7 +1,7 @@
 // Describes what the app does today. Change it with the app: a new provider, a new use of data, points or a cancellation rule.
 export type LegalPage = { title: string; updated: string; sections: { title: string; text: string[] }[] };
 
-const updated = "30 ديسمبر 2026";
+const updated = "1 يناير 2027";
 
 export const legal: Record<"terms" | "privacy", LegalPage> = {
   terms: {
@@ -34,6 +34,7 @@ export const legal: Record<"terms" | "privacy", LegalPage> = {
         text: [
           "اسمك ورقم جوالك.",
           "عنوان التوصيل وموقعه على الخريطة، عند طلب التوصيل.",
+          "نوع سيارتك ولونها ولوحتها، عند اختيار الاستلام من السيارة.",
           "أصناف طلبك وملاحظاتك ووقت الطلب ومبلغه وحالته.",
           "معرّف الإشعارات لجهازك، إذا فعّلت التنبيهات، واختيارك لاستقبال العروض.",
         ],

@@ -7,6 +7,8 @@ export type SavedOrder = {
   placedAt: number;
   lines: SavedLine[] | null;
   address?: string;
+  /** The branch brings it out to the customer's car. */
+  toCar?: boolean;
   /** What the branch last said about it. */
   seen: CustomerOrder | null;
 };
@@ -83,6 +85,34 @@ export function mealAdds(menu: Menu | null, item: MenuItem) {
   if (!section || !MEAL_WITH.includes(section.name)) return [];
   return MEAL_ADDS.flatMap((name) => menu?.items.find((i) => i.name === name && i.options.every((o) => o.min === 0)) ?? []);
 }
+
+// shortcut: read from the item's own description, so a part the menu does not mention is not offered; list them in the database when the cashier can edit the menu.
+const PARTS = ["ثوم", "طحينة", "خس", "طماطم", "بصل", "بقدونس", "مخلل", "حمص", "بطاطس"];
+
+/** What the customer can leave out of this sandwich. Empty for offers, plates and sides. */
+export function removable(menu: Menu | null, item: MenuItem) {
+  const section = menu?.categories.find((category) => category.id === item.category_id);
+  if (!section || !MEAL_WITH.includes(section.name)) return [];
+  const words = (item.description ?? "").split(/[^\u0621-\u064A]+/).map((word) => word.replace(/ه$/, "ة").replace(/^و?(ال)?/, ""));
+  return PARTS.filter((part) => words.includes(part));
+}
+
+const WITHOUT = "بدون ";
+/** The item's note as the kitchen reads it: what to leave out, then the customer's own words. */
+export const joinNote = (without: string[], text: string) =>
+  [without.map((part) => WITHOUT + part).join(" و"), text.trim()].filter(Boolean).join(". ").slice(0, 140);
+
+/** Undoes `joinNote`. A note that leaves out something else stays the customer's own words. */
+export function splitNote(note: string, parts: string[]) {
+  const [first, ...rest] = note.split(". ");
+  const without = first.split(` و${WITHOUT}`).map((part, i) => (i ? part : part.startsWith(WITHOUT) ? part.slice(WITHOUT.length) : ""));
+  return without.every((part) => parts.includes(part)) ? { without, text: rest.join(". ") } : { without: [], text: note };
+}
+
+/** Starts the order's note when the branch should bring it out. The cashier screen looks for the same words. */
+export const TO_CAR = "استلام من السيارة: ";
+export type Car = { on: boolean; model: string; plate: string };
+export const carNote = (car: Car) => `${TO_CAR}${car.model}، لوحة ${car.plate}`;
 
 export const clock = (time: string | number) => new Date(time).toLocaleTimeString("ar-SA-u-nu-latn", { hour: "numeric", minute: "2-digit" });
 

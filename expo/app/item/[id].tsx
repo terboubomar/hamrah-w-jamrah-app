@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import type { MenuItem, MenuOption } from "@/lib/api";
 import { success } from "@/lib/haptics";
-import { mealAdds } from "@/lib/orders";
-import { addToCart, type CartLine, sar, useMenu, useStore } from "@/lib/store";
+import { joinNote, mealAdds, removable, splitNote } from "@/lib/orders";
+import { addToCart, type CartLine, sar, saveDislikes, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
 export default function ItemScreen() {
@@ -36,7 +36,14 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
   const [quantity, setQuantity] = useState(editing?.quantity ?? 1);
   const [picked, setPicked] = useState<string[]>(editing?.choiceIds ?? []);
   const [adds, setAdds] = useState<string[]>([]);
-  const [note, setNote] = useState(editing?.note ?? "");
+  const menu = useMenu();
+  const { dislikes } = useStore();
+  const parts = removable(menu, item);
+  const usual = parts.filter((part) => dislikes.includes(part));
+  const [before] = useState(() => (editing ? splitNote(editing.note ?? "", parts) : { without: usual, text: "" }));
+  const [without, setWithout] = useState(before.without);
+  const [always, setAlways] = useState(!editing && usual.length > 0);
+  const [note, setNote] = useState(before.text);
 
   const inOption = (option: MenuOption) => picked.filter((p) => option.choices.some((ch) => p === `${option.id}:${ch.id}`));
   const missing = item.options.find((o) => inOption(o).length < o.min);
@@ -46,7 +53,6 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
   );
 
   // The line being edited is already in the cart, next to whatever was added with it.
-  const menu = useMenu();
   const meal = editing ? [] : mealAdds(menu, item);
   const added = meal.filter((a) => adds.includes(a.id));
 
@@ -75,7 +81,10 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
             disabled={Boolean(missing)}
             onPress={() => {
               success();
-              addToCart(item, picked, quantity, note.trim(), editing?.key);
+              // In the menu's order, so the same choices always make the same cart line.
+              const left = parts.filter((part) => without.includes(part));
+              if (always || (!editing && usual.length)) saveDislikes([...dislikes.filter((part) => !parts.includes(part)), ...(always ? left : [])]);
+              addToCart(item, picked, quantity, joinNote(left, note), editing?.key);
               for (const add of added) addToCart(add, [], quantity);
               router.back();
             }}
@@ -129,6 +138,39 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
           </View>
         </View>
       ))}
+      {parts.length ? (
+        <View className="gap-3">
+          <View className="flex-row items-baseline justify-between">
+            <Text variant="subtitle">على ذوقك</Text>
+            <Text variant="caption">المس ما لا تريده</Text>
+          </View>
+          <View className="flex-row flex-wrap gap-2">
+            {parts.map((part) => {
+              const out = without.includes(part);
+              return (
+                <Pressable
+                  key={part}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={`بدون ${part}`}
+                  aria-checked={out}
+                  onPress={() => setWithout(out ? without.filter((w) => w !== part) : [...without, part])}
+                  className={`min-h-[44px] justify-center rounded-full border px-5 active:opacity-60 ${out ? "border-primary bg-background" : "border-card bg-card"}`}
+                >
+                  <Text className={out ? "font-bold text-primary line-through" : ""}>{part}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {without.length || always ? (
+            <Pressable accessibilityRole="checkbox" aria-checked={always} onPress={() => setAlways(!always)} className="min-h-[44px] flex-row items-center gap-3 active:opacity-60">
+              <View className={`h-6 w-6 items-center justify-center rounded-md border-2 ${always ? "border-primary bg-primary" : "border-muted-foreground"}`}>
+                {always ? <View className="h-2 w-2 rounded-sm bg-primary-foreground" /> : null}
+              </View>
+              <Text className="flex-1">تذكّر اختياري في كل الساندوتشات</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {meal.length ? (
         <View className="gap-3">
           <View className="flex-row items-baseline justify-between">
@@ -165,7 +207,7 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
         hint="الملاحظة لا تغيّر السعر. إن كانت لديك حساسية، فاتصل بالفرع قبل الطلب."
         value={note}
         onChangeText={setNote}
-        maxLength={140}
+        maxLength={90}
         multiline
       />
     </Screen>
