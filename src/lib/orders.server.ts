@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
+import { sellable } from "./admin";
 import {
   createInvoice,
   getInvoice,
@@ -26,7 +27,7 @@ import {
 } from "./orders";
 
 // The generated types know these tables only after Lovable applies database/schema.sql.
-const db = supabaseAdmin as unknown as SupabaseClient;
+export const db = supabaseAdmin as unknown as SupabaseClient;
 
 export type OrderRow = {
   id: string;
@@ -57,7 +58,7 @@ export type OrderRow = {
 
 type Settings = { is_open: boolean; delivery_enabled: boolean; delivery_fee: number };
 
-function must<T>(result: { data: T | null; error: { message: string } | null }): T {
+export function must<T>(result: { data: T | null; error: { message: string } | null }): T {
   if (result.error) throw new Error(result.error.message);
   if (result.data === null) throw new OrderError("not_found", 404);
   return result.data;
@@ -69,8 +70,7 @@ export async function loadMenu() {
     db.from("menu_categories").select("id, name").eq("is_active", true).order("sort"),
     db
       .from("menu_items")
-      .select("id, category_id, name, description, price, image_url, options")
-      .eq("is_active", true)
+      .select("id, category_id, name, description, price, image_url, options, is_active")
       .order("sort"),
   ]);
   const shown = must(categories) as { id: string; name: string }[];
@@ -78,7 +78,9 @@ export async function loadMenu() {
   return {
     settings: must(settings) as Settings,
     categories: shown,
-    items: (must(items) as MenuItem[]).filter((i) => ids.has(i.category_id)).map(splitCalories),
+    items: sellable(must(items) as (MenuItem & { is_active: boolean })[])
+      .filter((i) => ids.has(i.category_id))
+      .map(splitCalories),
     paymentReady: isConfigured(),
     testMode: isTestMode(),
     signIn: isSignInReady(),

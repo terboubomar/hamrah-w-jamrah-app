@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import logo from "@/assets/logo.svg";
+import { MenuTab, SalesTab, SettingsTab, type StoreSettings } from "@/components/admin";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -20,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import { enableSound, ring } from "@/lib/alarm";
 import {
@@ -75,7 +77,7 @@ export function Cashier() {
       ) : (
         <SignIn />
       )}
-      <Toaster position="top-center" dir="rtl" />
+      <Toaster position="bottom-center" dir="rtl" style={{ fontFamily: "inherit" }} />
     </>
   );
 }
@@ -157,7 +159,7 @@ function StaffGate({ userId }: { userId: string }) {
     queryKey: ["staff", userId],
     queryFn: () => check(),
   });
-  if (data?.staff) return <Board />;
+  if (data?.staff) return <Board admin={data.admin} />;
   if (error)
     return (
       <Message title="تعذّر الاتصال بالخادم">
@@ -172,7 +174,7 @@ function StaffGate({ userId }: { userId: string }) {
   );
 }
 
-function Board() {
+function Board({ admin }: { admin: boolean }) {
   const client = useQueryClient();
   const orders = useQuery({
     queryKey: ["orders"],
@@ -236,11 +238,44 @@ function Board() {
   }, [waiting]);
 
   return (
-    <div className="flex min-h-screen flex-col">
+    // The bell, the refunds and the live updates stay on whichever tab is open.
+    <Tabs dir="rtl" defaultValue="orders" className="flex min-h-screen flex-col">
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-card px-5 py-3">
         <h1>
           <img src={logo} alt="حمرة وجمرة" width={58} height={64} />
         </h1>
+        <TabsList className="order-last h-12 w-full justify-start overflow-x-auto sm:order-none sm:w-auto">
+          <TabsTrigger
+            value="orders"
+            className="h-10 flex-1 gap-2 px-2 text-base sm:flex-none sm:px-4"
+          >
+            الطلبات
+            {waiting > 0 && (
+              <span className="rounded-full bg-primary px-2 text-sm font-bold tabular-nums text-primary-foreground">
+                {waiting}
+              </span>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="menu" className="h-10 flex-1 px-2 text-base sm:flex-none sm:px-4">
+            القائمة
+          </TabsTrigger>
+          {admin && (
+            <>
+              <TabsTrigger
+                value="sales"
+                className="h-10 flex-1 px-2 text-base sm:flex-none sm:px-4"
+              >
+                المبيعات
+              </TabsTrigger>
+              <TabsTrigger
+                value="settings"
+                className="h-10 flex-1 px-2 text-base sm:flex-none sm:px-4"
+              >
+                الإعدادات
+              </TabsTrigger>
+            </>
+          )}
+        </TabsList>
         <OpenSwitch />
         <Button
           variant="ghost"
@@ -271,48 +306,80 @@ function Board() {
       {refunds.map((o) => (
         <RefundAlert key={o.id} order={o} />
       ))}
-      <main className="grid flex-1 gap-5 p-5 lg:grid-cols-3">
-        {columns.map(({ status, title, empty }) => {
-          const list = all.filter((o) => o.status === status);
-          return (
-            <section key={status} aria-label={title}>
-              <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
-                {status === "new" && list.length > 0 && (
-                  <BellRing aria-hidden className="size-5 text-primary" />
+      <main className="flex-1 p-5">
+        <TabsContent value="orders" className="mt-0 grid gap-5 lg:grid-cols-3">
+          {columns.map(({ status, title, empty }) => {
+            const list = all.filter((o) => o.status === status);
+            return (
+              <section key={status} aria-label={title}>
+                <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
+                  {status === "new" && list.length > 0 && (
+                    <BellRing aria-hidden className="size-5 text-primary" />
+                  )}
+                  {title}
+                  <span className="tabular-nums text-muted-foreground">{list.length}</span>
+                </h2>
+                {list.length === 0 ? (
+                  <p className="rounded-xl border border-dashed p-6 text-center text-muted-foreground">
+                    {orders.isPending ? "جارٍ التحميل" : empty}
+                  </p>
+                ) : (
+                  <ul className="space-y-3">
+                    {list.map((order) => (
+                      <OrderCard key={order.id} order={order} />
+                    ))}
+                  </ul>
                 )}
-                {title}
-                <span className="tabular-nums text-muted-foreground">{list.length}</span>
-              </h2>
-              {list.length === 0 ? (
-                <p className="rounded-xl border border-dashed p-6 text-center text-muted-foreground">
-                  {orders.isPending ? "جارٍ التحميل" : empty}
-                </p>
-              ) : (
-                <ul className="space-y-3">
-                  {list.map((order) => (
-                    <OrderCard key={order.id} order={order} />
-                  ))}
-                </ul>
-              )}
-            </section>
-          );
-        })}
+              </section>
+            );
+          })}
+        </TabsContent>
+        <TabsContent value="menu" className="mt-0">
+          <MenuTab admin={admin} />
+        </TabsContent>
+        {admin && (
+          <>
+            <TabsContent value="sales" className="mt-0">
+              <SalesTab />
+            </TabsContent>
+            <TabsContent value="settings" className="mt-0">
+              <Settings />
+            </TabsContent>
+          </>
+        )}
       </main>
-    </div>
+    </Tabs>
+  );
+}
+
+function useSettings() {
+  return useQuery({
+    queryKey: ["settings"],
+    queryFn: async () => {
+      const { data, error } = await db
+        .from("store_settings")
+        .select("is_open, delivery_enabled, delivery_fee")
+        .single();
+      if (error) throw error;
+      return data as StoreSettings;
+    },
+  });
+}
+
+function Settings() {
+  const { data, error } = useSettings();
+  if (data) return <SettingsTab settings={data} />;
+  return (
+    <p className="p-10 text-center text-muted-foreground">
+      {error ? "تعذّر التحميل. تحقق من الإنترنت." : "جارٍ التحميل"}
+    </p>
   );
 }
 
 function OpenSwitch() {
   const client = useQueryClient();
   const save = useServerFn(setStoreOpenFn);
-  const { data } = useQuery({
-    queryKey: ["settings"],
-    queryFn: async () => {
-      const { data, error } = await db.from("store_settings").select("is_open").single();
-      if (error) throw error;
-      return data as { is_open: boolean };
-    },
-  });
+  const { data } = useSettings();
   const change = useMutation({
     mutationFn: (isOpen: boolean) => save({ data: { isOpen } }),
     onError: () => toast.error("لم يُحفظ التغيير. حاول مرة أخرى."),

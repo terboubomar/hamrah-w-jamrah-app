@@ -9,11 +9,13 @@ export const checkStaff = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { assertStaff } = await import("./orders.server");
+    const { isAdmin } = await import("./admin.server");
     try {
       await assertStaff(context.userId);
-      return { staff: true };
+      return { staff: true, admin: await isAdmin(context.userId) };
     } catch (error) {
-      if (error instanceof Error && error.message === "not_staff") return { staff: false };
+      if (error instanceof Error && error.message === "not_staff")
+        return { staff: false, admin: false };
       throw error;
     }
   });

@@ -127,6 +127,10 @@ export function splitCalories(item: MenuItem): MenuItem & { calories: number | n
   };
 }
 
+/** Undoes `splitCalories` when the description is edited. */
+export const joinCalories = (description: string, calories: number | null) =>
+  calories ? `${description}\n${calories} سعرة حرارية` : description;
+
 /** The notification for each cashier action, or null when the customer has nothing to do or learn. */
 export function orderNotice(order: {
   order_no: number;
