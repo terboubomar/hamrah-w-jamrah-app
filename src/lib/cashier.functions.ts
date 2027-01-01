@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 import { ROLES } from "./admin";
+import { callOrderInput, OrderError, publicOrigin } from "./orders";
 
 // Cashier actions. Each one checks the role of the signed-in user on the server.
 
@@ -66,4 +67,32 @@ export const setStoreOpenFn = createServerFn({ method: "POST" })
     await assertRole(context.userId, "admin", "cashier");
     await setStoreOpen(data.isOpen);
     return { ok: true };
+  });
+
+// Orders taken on the phone.
+
+export const callMenuFn = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { loadMenu } = await import("./orders.server");
+    const { assertRole } = await import("./admin.server");
+    await assertRole(context.userId, "admin", "agent");
+    return loadMenu();
+  });
+
+export const createOrderFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(callOrderInput)
+  .handler(async ({ data: { pay, ...order }, context }) => {
+    const { placeOrder } = await import("./orders.server");
+    const { assertRole } = await import("./admin.server");
+    await assertRole(context.userId, "admin", "agent");
+    const { getRequest } = await import("@tanstack/react-start/server");
+    try {
+      const { orderNo, paymentUrl } = await placeOrder(order, publicOrigin(getRequest().url), pay);
+      return { ok: true as const, orderNo, paymentUrl };
+    } catch (error) {
+      if (error instanceof OrderError) return { ok: false as const, reason: error.code };
+      throw error;
+    }
   });

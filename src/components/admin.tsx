@@ -59,7 +59,7 @@ import {
   updateDeliveryFn,
   updateItemFn,
 } from "@/lib/admin.functions";
-import { formatSar } from "@/lib/orders";
+import { AT_PICKUP, formatSar } from "@/lib/orders";
 
 type Menu = Awaited<ReturnType<typeof fullMenuFn>>;
 type Item = Menu["items"][number];
@@ -722,9 +722,15 @@ export function OrderLogTab({ role }: { role: Role }) {
 }
 
 function state(order: Sale) {
+  const atPickup = order.payment_id === AT_PICKUP;
+  if (order.status === "rejected" && atPickup) return "ملغي، لم يُدفع";
   if (order.status === "rejected")
     return order.payment_status === "refunded" ? "مرفوض، أُعيد المبلغ" : "مرفوض، لم يُعَد المبلغ";
-  return { new: "جديد", accepted: "قيد التحضير", ready: "جاهز", collected: "مكتمل" }[order.status];
+  const now = { new: "جديد", accepted: "قيد التحضير", ready: "جاهز", collected: "مكتمل" }[
+    order.status
+  ];
+  if (!atPickup) return now;
+  return `${now}، ${order.status === "collected" ? "دُفع في الفرع" : "الدفع عند الاستلام"}`;
 }
 
 const type = (order: Sale) =>

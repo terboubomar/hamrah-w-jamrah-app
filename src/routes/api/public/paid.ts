@@ -16,7 +16,7 @@ export const Route = createFileRoute("/api/public/paid")({
               return null;
             })
           : null;
-        return new Response(paidPage(order, token), {
+        return new Response(paidPage(order, token, /[?&]phone=1/.test(request.url)), {
           headers: {
             "content-type": "text/html; charset=utf-8",
             "cache-control": "no-store",

@@ -1,5 +1,6 @@
 import {
   TO_CAR,
+  isOwed,
   type MenuItem,
   type OrderLine,
   type OrderStatus,
@@ -65,14 +66,18 @@ export type Sale = {
   total: number;
   status: OrderStatus;
   payment_status: PaymentStatus;
+  payment_id: string | null;
   paid_at: string;
 };
 
 export const isToCar = (order: Pick<Sale, "note">) => Boolean(order.note?.startsWith(TO_CAR));
 
+/** An order to be paid at the branch becomes a sale when the customer collects it. */
+const isSale = (o: Pick<Sale, "status" | "payment_id">) => o.status !== "rejected" && !isOwed(o);
+
 /** Totals of paid orders. Rejected ones are counted apart, whether or not their refund has finished. */
 export function summarise(orders: Sale[], days: number, now = Date.now()) {
-  const sold = orders.filter((o) => o.status !== "rejected");
+  const sold = orders.filter(isSale);
   const revenue = sold.reduce((sum, o) => sum + o.total, 0);
   const delivery = sold.filter((o) => o.fulfilment === "delivery").length;
   const car = sold.filter(isToCar).length;
@@ -107,7 +112,7 @@ export function summarise(orders: Sale[], days: number, now = Date.now()) {
     delivery,
     car,
     pickup: sold.length - delivery - car,
-    rejected: orders.length - sold.length,
+    rejected: orders.filter((o) => o.status === "rejected").length,
     best: [...items.values()].sort((a, b) => b.quantity - a.quantity).slice(0, 10),
     daily,
   };
@@ -115,14 +120,17 @@ export function summarise(orders: Sale[], days: number, now = Date.now()) {
 
 /** One row per phone number, latest buyer first. Expects the newest order first. */
 export function customersOf(
-  orders: Pick<Sale, "customer_name" | "customer_phone" | "status" | "total" | "paid_at">[],
+  orders: Pick<
+    Sale,
+    "customer_name" | "customer_phone" | "status" | "payment_id" | "total" | "paid_at"
+  >[],
 ) {
   const rows = new Map<
     string,
     { phone: string; name: string; count: number; total: number; last: string }
   >();
   for (const o of orders) {
-    if (o.status === "rejected") continue;
+    if (!isSale(o)) continue;
     const row = rows.get(o.customer_phone) ?? {
       phone: o.customer_phone,
       name: o.customer_name,

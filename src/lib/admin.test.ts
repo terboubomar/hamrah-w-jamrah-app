@@ -125,4 +125,10 @@ describe("admin rules", () => {
       null,
     ]);
   });
+  it("counts an order paid at the branch only once it is collected", () => {
+    const at = (status: Sale["status"]) => order(1000, { status, payment_id: "at_pickup" });
+    const all = [at("new"), at("ready"), at("rejected"), at("collected")];
+    expect(summarise(all, 1, now)).toMatchObject({ revenue: 1000, count: 1, rejected: 1 });
+    expect(customersOf(all)[0]).toMatchObject({ count: 1, total: 1000 });
+  });
 });

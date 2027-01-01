@@ -2,12 +2,14 @@ import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  Banknote,
   BellRing,
   Car,
   History,
   LayoutDashboard,
   LogOut,
   Phone,
+  PhoneCall,
   Settings as Gear,
   ShoppingBag,
   Store,
@@ -31,6 +33,7 @@ import {
   type StoreSettings,
 } from "@/components/admin";
 import { EmployeesTab } from "@/components/employees";
+import { NewOrder } from "@/components/new-order";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -58,6 +61,7 @@ import {
 } from "@/lib/cashier.functions";
 import {
   formatSar,
+  isOwed,
   TO_CAR,
   type OrderLine,
   type OrderStatus,
@@ -79,6 +83,7 @@ type Order = {
   total: number;
   status: OrderStatus;
   payment_status: PaymentStatus;
+  payment_id: string | null;
   ready_minutes: number | null;
   paid_at: string;
 };
@@ -90,6 +95,7 @@ const columns: { status: OrderStatus; title: string; empty: string }[] = [
 ];
 const readyOptions = [10, 15, 20, 30, 45];
 const rejectReasons = ["صنف غير متوفر", "الفرع مزدحم", "الفرع على وشك الإغلاق"];
+const noShowReasons = ["لم يحضر العميل", "ألغاه العميل"];
 
 // Admins see every page. The server checks the role again on each action.
 const pages: { value: string; name: string; icon: LucideIcon; roles: Role[] }[] = [
@@ -221,6 +227,7 @@ function Board({ role }: { role: Role }) {
   // Call center agents follow the orders. Only the branch answers them.
   const branch = role !== "agent";
   const shown = pages.filter((p) => admin || p.roles.includes(role));
+  const [ordering, setOrdering] = useState(false);
   const [page, setPage] = useState(admin ? "home" : "orders");
   const client = useQueryClient();
   const orders = useQuery({
@@ -229,7 +236,7 @@ function Board({ role }: { role: Role }) {
       const { data, error } = await db
         .from("orders")
         .select(
-          "id, order_no, customer_name, customer_phone, fulfilment, delivery_address, note, items, total, status, payment_status, ready_minutes, paid_at",
+          "id, order_no, customer_name, customer_phone, fulfilment, delivery_address, note, items, total, status, payment_status, payment_id, ready_minutes, paid_at",
         )
         .or(
           "and(status.in.(new,accepted,ready),payment_status.eq.paid),and(status.eq.rejected,payment_status.in.(paid,refund_failed))",
@@ -361,32 +368,47 @@ function Board({ role }: { role: Role }) {
         )}
         {branch && refunds.map((o) => <RefundAlert key={o.id} order={o} />)}
         <main className="flex-1 p-5">
-          <TabsContent value="orders" className="mt-0 grid gap-5 lg:grid-cols-3">
-            {columns.map(({ status, title, empty }) => {
-              const list = all.filter((o) => o.status === status);
-              return (
-                <section key={status} aria-label={title}>
-                  <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
-                    {status === "new" && list.length > 0 && (
-                      <BellRing aria-hidden className="size-5 text-primary" />
-                    )}
-                    {title}
-                    <span className="tabular-nums text-muted-foreground">{list.length}</span>
-                  </h2>
-                  {list.length === 0 ? (
-                    <p className="rounded-xl border border-dashed p-6 text-center text-muted-foreground">
-                      {orders.isPending ? "جارٍ التحميل" : empty}
-                    </p>
-                  ) : (
-                    <ul className="space-y-3">
-                      {list.map((order) => (
-                        <OrderCard key={order.id} order={order} viewOnly={!branch} />
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              );
-            })}
+          {/* Stays in place behind the other pages, so a half-typed phone order is not lost. */}
+          <TabsContent value="orders" forceMount className="mt-0 data-[state=inactive]:hidden">
+            {ordering ? (
+              <NewOrder back={() => setOrdering(false)} />
+            ) : (
+              <>
+                {role !== "cashier" && (
+                  <Button className="mb-4 h-11" onClick={() => setOrdering(true)}>
+                    <PhoneCall aria-hidden className="size-5" />
+                    طلب هاتفي جديد
+                  </Button>
+                )}
+                <div className="grid gap-5 lg:grid-cols-3">
+                  {columns.map(({ status, title, empty }) => {
+                    const list = all.filter((o) => o.status === status);
+                    return (
+                      <section key={status} aria-label={title}>
+                        <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
+                          {status === "new" && list.length > 0 && (
+                            <BellRing aria-hidden className="size-5 text-primary" />
+                          )}
+                          {title}
+                          <span className="tabular-nums text-muted-foreground">{list.length}</span>
+                        </h2>
+                        {list.length === 0 ? (
+                          <p className="rounded-xl border border-dashed p-6 text-center text-muted-foreground">
+                            {orders.isPending ? "جارٍ التحميل" : empty}
+                          </p>
+                        ) : (
+                          <ul className="space-y-3">
+                            {list.map((order) => (
+                              <OrderCard key={order.id} order={order} viewOnly={!branch} />
+                            ))}
+                          </ul>
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </TabsContent>
           {(admin || !branch) && (
             <TabsContent value="log" className="mt-0">
@@ -507,7 +529,8 @@ function OrderCard({ order, viewOnly }: { order: Order; viewOnly: boolean }) {
     mutationFn: (data: Parameters<typeof move>[0]["data"]) => move({ data }),
     onSuccess: (result, data) => {
       if (data.to !== "rejected") return;
-      if (result.refunded) toast.success(`رُفض الطلب ${order.order_no} وأُعيد المبلغ.`);
+      if (owed) toast.success(`أُلغي الطلب ${order.order_no}. لم يُدفع شيء.`);
+      else if (result.refunded) toast.success(`رُفض الطلب ${order.order_no} وأُعيد المبلغ.`);
       else toast.error(`رُفض الطلب ${order.order_no}، لكن الاسترداد لم يكتمل.`);
     },
     onError: () => toast.error("لم يُحفظ التغيير. ربما حدّثه جهاز آخر."),
@@ -521,6 +544,7 @@ function OrderCard({ order, viewOnly }: { order: Order; viewOnly: boolean }) {
   const [first = "", ...rest] = order.note?.split("\n") ?? [];
   const toCar = first.startsWith(TO_CAR) ? first : null;
   const note = toCar ? rest.join("\n") : order.note;
+  const owed = isOwed(order);
   const DeliveryIcon = order.fulfilment === "delivery" ? Truck : Store;
 
   return (
@@ -569,8 +593,16 @@ function OrderCard({ order, viewOnly }: { order: Order; viewOnly: boolean }) {
           <DeliveryIcon aria-hidden className="size-4" />
           {order.fulfilment === "delivery" ? "توصيل" : "استلام من الفرع"}
         </span>
-        <span className="ms-auto font-bold tabular-nums">{formatSar(order.total)} ر.س مدفوع</span>
+        {!owed && (
+          <span className="ms-auto font-bold tabular-nums">{formatSar(order.total)} ر.س مدفوع</span>
+        )}
       </div>
+      {owed && (
+        <p className="flex items-center gap-2 rounded-lg bg-foreground p-3 text-lg font-bold tabular-nums text-background">
+          <Banknote aria-hidden className="size-6 shrink-0" />
+          لم يُدفع. حصّل {formatSar(order.total)} ر.س عند الاستلام
+        </p>
+      )}
       {order.delivery_address && <Address text={order.delivery_address} />}
 
       {!viewOnly && order.status === "new" && (
@@ -606,30 +638,37 @@ function OrderCard({ order, viewOnly }: { order: Order; viewOnly: boolean }) {
           disabled={run.isPending}
           onClick={() => run.mutate({ to: "collected", id: order.id })}
         >
-          {order.fulfilment === "delivery" ? "سُلّم للمندوب" : "استلمه العميل"}
+          {order.fulfilment === "delivery"
+            ? "سُلّم للمندوب"
+            : owed
+              ? `استلمه ودفع ${formatSar(order.total)} ر.س`
+              : "استلمه العميل"}
         </Button>
       )}
-      {!viewOnly && (order.status === "new" || order.status === "accepted") && (
+      {!viewOnly && (order.status !== "ready" || owed) && (
         <Button
           variant="ghost"
           className="h-11 w-full text-destructive hover:text-destructive"
           disabled={run.isPending}
           onClick={() => setRejecting(true)}
         >
-          رفض الطلب
+          {order.status === "ready" ? "إلغاء الطلب" : "رفض الطلب"}
         </Button>
       )}
 
       <AlertDialog open={rejecting} onOpenChange={setRejecting}>
         <AlertDialogContent dir="rtl">
           <AlertDialogHeader className="sm:text-start">
-            <AlertDialogTitle>رفض الطلب {order.order_no}؟</AlertDialogTitle>
+            <AlertDialogTitle>
+              {order.status === "ready" ? "إلغاء" : "رفض"} الطلب {order.order_no}؟
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              سيُعاد {formatSar(order.total)} ر.س للعميل، ولا يمكن التراجع. اختر السبب:
+              {owed ? "لم يدفع العميل شيئًا." : `سيُعاد ${formatSar(order.total)} ر.س للعميل.`} لا
+              يمكن التراجع. اختر السبب:
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="grid gap-2">
-            {rejectReasons.map((reason) => (
+            {(order.status === "ready" ? noShowReasons : rejectReasons).map((reason) => (
               <Button
                 key={reason}
                 variant="outline"

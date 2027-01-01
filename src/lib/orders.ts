@@ -34,6 +34,16 @@ export type OrderLine = {
 export const TO_CAR = "استلام من السيارة: ";
 
 export type OrderStatus = "new" | "accepted" | "ready" | "collected" | "rejected";
+/**
+ * In `payment_id` when the customer pays at the branch. `payment_status` is then "paid" from the start,
+ * because the database lets the branch work on no other order.
+ * shortcut: a word in an existing column; give it a payment_status of its own at the next database change.
+ */
+export const AT_PICKUP = "at_pickup";
+/** The branch still has to take the money. */
+export const isOwed = (o: { payment_id: string | null; status: OrderStatus }) =>
+  o.payment_id === AT_PICKUP && o.status !== "collected" && o.status !== "rejected";
+
 export type PaymentStatus = "pending" | "paid" | "refunded" | "refund_failed";
 
 /** Turns Arabic digits, spaces and a +966 prefix into the 05xxxxxxxx form. */
@@ -78,6 +88,20 @@ export const orderInput = z
   .refine((o) => o.fulfilment === "pickup" || (o.address?.length ?? 0) >= 5, { path: ["address"] });
 
 export type OrderInput = z.infer<typeof orderInput>;
+
+/** An order taken on the phone. */
+export const callOrderInput = orderInput
+  .and(z.object({ pay: z.enum(["link", "pickup"]) }))
+  .refine((o) => o.pay === "link" || o.fulfilment === "pickup", { path: ["pay"] });
+
+/** The panel's preview address asks for a Lovable login, so customers get the project's open address. */
+export function publicOrigin(url: string) {
+  const { origin, hostname } = new URL(url);
+  const id = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/.exec(hostname)?.[0];
+  return id && !hostname.startsWith("project--")
+    ? `https://project--${id}-dev.lovable.app`
+    : origin;
+}
 
 /** An error whose code is safe to send to the customer's phone. */
 export class OrderError extends Error {
@@ -141,6 +165,7 @@ export function orderNotice(order: {
   status: OrderStatus;
   ready_minutes: number | null;
   reject_reason: string | null;
+  payment_id: string | null;
 }): { title: string; body: string } | null {
   const number = `طلب رقم ${order.order_no}`;
   const delivery = order.fulfilment === "delivery";
@@ -160,7 +185,7 @@ export function orderNotice(order: {
     case "rejected":
       return {
         title: "اعتذر الفرع عن طلبك",
-        body: `${order.reject_reason ? `السبب: ${order.reject_reason}. ` : ""}افتح التطبيق لمتابعة إعادة المبلغ.`,
+        body: `${order.reject_reason ? `السبب: ${order.reject_reason}. ` : ""}${order.payment_id === AT_PICKUP ? "" : "افتح التطبيق لمتابعة إعادة المبلغ."}`.trim(),
       };
     default:
       return null;

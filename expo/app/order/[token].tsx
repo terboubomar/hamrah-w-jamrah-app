@@ -280,7 +280,7 @@ export default function OrderScreen() {
           </View>
           {paid && order.times?.new ? (
             <Text variant="caption">
-              {`${order.paymentStatus === "refunded" ? "دُفع وأُعيد المبلغ" : "مدفوع"}، ${day(Date.parse(order.times.new))} ${clock(order.times.new)}`}
+              {`${order.payAtPickup ? (order.status === "collected" ? "دُفع في الفرع" : order.status === "rejected" ? "أُلغي دون دفع" : "الدفع عند الاستلام") : order.paymentStatus === "refunded" ? "دُفع وأُعيد المبلغ" : "مدفوع"}، ${day(Date.parse(order.times.new))} ${clock(order.times.new)}`}
             </Text>
           ) : null}
         </View>

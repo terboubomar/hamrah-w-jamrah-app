@@ -164,13 +164,13 @@ export function describe(o: CustomerOrder): { title: string; detail?: string } {
       return { title: "طلبك قيد التحضير", detail: at ? `يجهز الساعة ${clock(at)} تقريبًا.` : o.readyMinutes ? "اقترب موعد جاهزيته." : "نخبرك فور جاهزيته." };
     }
     case "ready":
-      return o.fulfilment === "delivery" ? { title: "طلبك جاهز", detail: "بانتظار المندوب." } : { title: "طلبك جاهز", detail: `أعطِ الكاشير رقم الطلب ${o.orderNo}.` };
+      return o.fulfilment === "delivery" ? { title: "طلبك جاهز", detail: "بانتظار المندوب." } : { title: "طلبك جاهز", detail: `أعطِ الكاشير رقم الطلب ${o.orderNo}${o.payAtPickup ? " وادفع عند الاستلام" : ""}.` };
     case "collected":
       return o.fulfilment === "delivery" ? { title: "طلبك مع المندوب", detail: "في الطريق إليك. بالعافية!" } : { title: "بالعافية!", detail: "شكرًا لطلبك من حمرة وجمرة." };
     case "rejected":
       return {
         title: "اعتذر الفرع عن طلبك",
-        detail: `${o.rejectReason ? `السبب: ${o.rejectReason}. ` : ""}${o.paymentStatus === "refunded" ? "أُعيد المبلغ إلى وسيلة الدفع." : "سنعيد المبلغ إلى وسيلة الدفع."}`,
+        detail: `${o.rejectReason ? `السبب: ${o.rejectReason}. ` : ""}${o.payAtPickup ? "" : o.paymentStatus === "refunded" ? "أُعيد المبلغ إلى وسيلة الدفع." : "سنعيد المبلغ إلى وسيلة الدفع."}`,
       };
   }
 }

@@ -13,7 +13,7 @@ const SCHEME = "pa197e7434db24ab98761d7f9b2e2dd7f";
 const attribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
 /** What the customer sees when Moyasar sends them back. Null when the order could not be read. */
-export function paidPage(order: PaidPageOrder | null, token = ""): string {
+export function paidPage(order: PaidPageOrder | null, token = "", byPhone = false): string {
   const paid = Boolean(order && order.paymentStatus !== "pending");
   const waiting = Boolean(order && !paid && !order.paymentExpired);
   const title = paid
@@ -27,14 +27,23 @@ export function paidPage(order: PaidPageOrder | null, token = ""): string {
         : "عد إلى التطبيق";
   const detail = paid
     ? order!.paymentStatus === "paid"
-      ? "وصل طلبك للفرع، وتابعه خطوة بخطوة من التطبيق."
-      : "افتح التطبيق لمتابعة إعادة المبلغ."
+      ? byPhone
+        ? "وصل طلبك للفرع. احتفظ برقم الطلب."
+        : "وصل طلبك للفرع، وتابعه خطوة بخطوة من التطبيق."
+      : byPhone
+        ? "يُعاد المبلغ إلى وسيلة الدفع."
+        : "افتح التطبيق لمتابعة إعادة المبلغ."
     : waiting
       ? "طلبك محفوظ، ويصل للفرع بعد إتمام الدفع. إن دفعت للتو، فستتحدث الصفحة تلقائيًا."
       : order
-        ? "لم يُخصم أي مبلغ. أعد الطلب من سلتك في التطبيق."
+        ? byPhone
+          ? "لم يُخصم أي مبلغ. اتصل بنا لنرسل رابطًا جديدًا."
+          : "لم يُخصم أي مبلغ. أعد الطلب من سلتك في التطبيق."
         : "ستجد حالة الدفع وطلبك في التطبيق.";
-  const back = `<a class="button${waiting ? " quiet" : ""}" href="${SCHEME}://order/${attribute(token)}?pay=1" onclick="if(window.opener){window.close();return false}">${paid ? "متابعة الطلب" : "العودة إلى التطبيق"}</a>`;
+  // Someone who ordered on the phone may not have the app.
+  const back = byPhone
+    ? ""
+    : `<a class="button${waiting ? " quiet" : ""}" href="${SCHEME}://order/${attribute(token)}?pay=1" onclick="if(window.opener){window.close();return false}">${paid ? "متابعة الطلب" : "العودة إلى التطبيق"}</a>`;
   const mark = paid
     ? '<path d="M15 25.5l6.5 6.5L34 18.5"/>'
     : waiting

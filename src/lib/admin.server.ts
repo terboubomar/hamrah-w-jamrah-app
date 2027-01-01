@@ -175,7 +175,7 @@ function orderQuery(filter: OrderFilter) {
   let query = db
     .from("orders")
     .select(
-      "order_no, customer_name, customer_phone, fulfilment, note, items, total, status, payment_status, paid_at",
+      "order_no, customer_name, customer_phone, fulfilment, note, items, total, status, payment_status, payment_id, paid_at",
       { count: "exact" },
     )
     .neq("payment_status", "pending");

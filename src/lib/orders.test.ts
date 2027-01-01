@@ -5,7 +5,9 @@ import { paidPage } from "./paid-page";
 import {
   OrderError,
   normalizePhone,
+  callOrderInput,
   orderInput,
+  publicOrigin,
   orderNotice,
   priceCart,
   splitCalories,
@@ -64,6 +66,7 @@ describe("orderNotice", () => {
     status: "accepted" as const,
     ready_minutes: 20,
     reject_reason: null,
+    payment_id: "p",
   };
   it("tells the customer what changed", () => {
     expect(orderNotice(order)?.body).toContain("20 دقيقة");
@@ -74,6 +77,11 @@ describe("orderNotice", () => {
     expect(orderNotice({ ...order, status: "rejected", reject_reason: "نفد" })?.body).toContain(
       "نفد",
     );
+  });
+  it("promises no refund when nothing was paid", () => {
+    const refused = { ...order, status: "rejected" as const };
+    expect(orderNotice(refused)?.body).toContain("المبلغ");
+    expect(orderNotice({ ...refused, payment_id: "at_pickup" })?.body).not.toContain("المبلغ");
   });
   it("stays quiet when there is nothing to do", () => {
     expect(orderNotice({ ...order, status: "ready", fulfilment: "delivery" })).toBeNull();
@@ -152,5 +160,29 @@ describe("paidPage", () => {
       paidPage(null),
     ])
       expect(page).not.toContain("تم الدفع بنجاح");
+  });
+});
+
+describe("phone orders", () => {
+  const call = {
+    requestId: id,
+    name: "عميل",
+    phone: "0500000000",
+    fulfilment: "delivery",
+    address: "القطيف، حي تجريبي",
+    items: line([]),
+  };
+  it("takes payment at the branch for pickup only", () => {
+    expect(callOrderInput.safeParse({ ...call, pay: "link" }).success).toBe(true);
+    expect(callOrderInput.safeParse({ ...call, pay: "pickup" }).success).toBe(false);
+    const pickup = { ...call, fulfilment: "pickup", pay: "pickup" };
+    expect(callOrderInput.safeParse(pickup).success).toBe(true);
+    expect(callOrderInput.safeParse({ ...pickup, pay: "free" }).success).toBe(false);
+  });
+  it("sends customers to an address that opens without a login", () => {
+    const open = `https://project--${id}-dev.lovable.app`;
+    expect(publicOrigin(`https://id-preview--${id}.lovable.app/_serverFn/x`)).toBe(open);
+    expect(publicOrigin(`${open}/api`)).toBe(open);
+    expect(publicOrigin("https://hamrah.example/x")).toBe("https://hamrah.example");
   });
 });

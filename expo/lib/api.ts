@@ -31,6 +31,8 @@ export type CustomerOrder = {
   orderNo: number;
   status: "new" | "accepted" | "ready" | "collected" | "rejected";
   paymentStatus: "pending" | "paid" | "refunded" | "refund_failed";
+  /** Ordered by phone, to be paid at the branch. */
+  payAtPickup?: boolean;
   paymentExpired: boolean;
   paymentUrl: string | null;
   fulfilment: "pickup" | "delivery";

@@ -118,7 +118,7 @@ export function PastOrder({ order }: { order: SavedOrder }) {
           </Text>
           <Text variant="caption">{`${day(order.placedAt)} ${clock(order.placedAt)}، رقم ${seen.orderNo}`}</Text>
           {refused ? (
-            <Text className="text-sm font-bold text-destructive">{seen.paymentStatus === "refunded" ? "اعتذر الفرع وأُعيد المبلغ" : "اعتذر الفرع عن الطلب"}</Text>
+            <Text className="text-sm font-bold text-destructive">{seen.paymentStatus === "refunded" && !seen.payAtPickup ? "اعتذر الفرع وأُعيد المبلغ" : "اعتذر الفرع عن الطلب"}</Text>
           ) : null}
         </View>
         <Text className="font-bold">{sar(seen.total)}</Text>

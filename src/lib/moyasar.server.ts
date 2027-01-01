@@ -40,8 +40,9 @@ export function createInvoice(input: {
   origin: string;
   orderId: string;
   token: string;
+  byPhone: boolean;
 }) {
-  const paid = `${input.origin}/api/public/paid?order=${input.token}`;
+  const paid = `${input.origin}/api/public/paid?order=${input.token}${input.byPhone ? "&phone=1" : ""}`;
   return call<Invoice>("/invoices", {
     amount: input.amount,
     currency: "SAR",

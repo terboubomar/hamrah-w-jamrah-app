@@ -14,6 +14,7 @@ import {
 import { isPushReady, sendPush } from "./onesignal.server";
 import { isSignInReady, sessionPhone } from "./sign-in.server";
 import {
+  AT_PICKUP,
   OrderError,
   allowedFrom,
   orderNotice,
@@ -87,7 +88,8 @@ export async function loadMenu() {
   };
 }
 
-export async function placeOrder(input: OrderInput, origin: string) {
+/** `pay` is set when the call center places the order. */
+export async function placeOrder(input: OrderInput, origin: string, pay?: "link" | "pickup") {
   const existing = await db
     .from("orders")
     .select("*")
@@ -99,8 +101,8 @@ export async function placeOrder(input: OrderInput, origin: string) {
   if (!order) {
     const menu = await loadMenu();
     if (!menu.settings.is_open) throw new OrderError("store_closed");
-    if (!menu.paymentReady) throw new OrderError("payment_unavailable", 503);
-    if (menu.signIn && (await sessionPhone(input.session)) !== input.phone)
+    if (pay !== "pickup" && !menu.paymentReady) throw new OrderError("payment_unavailable", 503);
+    if (!pay && menu.signIn && (await sessionPhone(input.session)) !== input.phone)
       throw new OrderError("sign_in_required", 401);
     const delivery = input.fulfilment === "delivery";
     if (delivery && !menu.settings.delivery_enabled) throw new OrderError("delivery_unavailable");
@@ -131,19 +133,25 @@ export async function placeOrder(input: OrderInput, origin: string) {
         subtotal,
         delivery_fee: fee,
         total: subtotal + fee,
+        ...(pay === "pickup" && {
+          payment_status: "paid",
+          payment_id: AT_PICKUP,
+          paid_at: new Date().toISOString(),
+        }),
       })
       .select("*")
       .single();
     order = must(inserted) as OrderRow;
   }
 
-  if (!order.invoice_url) {
+  if (!order.invoice_url && order.payment_id !== AT_PICKUP) {
     const invoice = await createInvoice({
       amount: order.total,
       description: `حمرة وجمرة - طلب ${order.order_no}`,
       origin,
       orderId: order.id,
       token: order.access_token,
+      byPhone: Boolean(pay),
     });
     // Moyasar's own link opens the payment page in English.
     const url = new URL(invoice.url);
@@ -188,6 +196,7 @@ function customerView(order: OrderRow, expired: boolean) {
     orderNo: order.order_no,
     status: order.status,
     paymentStatus: order.payment_status,
+    payAtPickup: order.payment_id === AT_PICKUP,
     paymentExpired: expired,
     paymentUrl: order.payment_status === "pending" && !expired ? order.invoice_url : null,
     fulfilment: order.fulfilment,
@@ -271,9 +280,10 @@ async function notify(order: OrderRow) {
 }
 
 async function refund(order: OrderRow) {
-  let ok = false;
+  // Nothing was taken, so there is nothing to give back.
+  let ok = order.payment_id === AT_PICKUP;
   try {
-    ok = order.payment_id !== null && (await refundInFull(order.payment_id));
+    ok ||= order.payment_id !== null && (await refundInFull(order.payment_id));
   } catch (error) {
     console.error("refund failed", order.order_no, error);
   }
@@ -303,14 +313,18 @@ export async function moveOrder(input: {
     rejected: { closed_at: now, reject_reason: input.reason ?? null },
   }[input.to];
   // The state check is part of the update, so two cashiers cannot both act on one order.
-  const updated = await db
+  const update = db
     .from("orders")
     .update({ status: input.to, ...changes })
     .eq("id", input.id)
-    .eq("payment_status", "paid")
-    .in("status", allowedFrom[input.to])
-    .select("*")
-    .maybeSingle();
+    .eq("payment_status", "paid");
+  const from = allowedFrom[input.to];
+  // Someone who pays at the branch may never come, so their ready order can still be called off.
+  const allowed =
+    input.to === "rejected"
+      ? update.or(`status.in.(${from.join()}),and(status.eq.ready,payment_id.eq.${AT_PICKUP})`)
+      : update.in("status", from);
+  const updated = await allowed.select("*").maybeSingle();
   if (updated.error) throw new Error(updated.error.message);
   if (!updated.data) throw new Error("order_changed");
   const order = updated.data as OrderRow;
