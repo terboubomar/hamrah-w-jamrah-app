@@ -1,10 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowRight, Banknote, Car, Phone, Printer } from "lucide-react";
+import { ArrowRight, Banknote, Car, Check, Phone, Printer } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { Status } from "@/components/admin";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -15,6 +16,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
 import { payName, riyadh, splitCar, stateName, typeName, type Sale } from "@/lib/admin";
 import { moveOrderFn } from "@/lib/cashier.functions";
@@ -114,7 +116,7 @@ export function OrderPage({ id, viewOnly }: { id: string; viewOnly: boolean }) {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
+      <div className="flex items-center gap-x-2 sm:gap-x-3">
         <Button asChild variant="ghost" size="icon" className="size-11 print:hidden">
           <a href="#" aria-label="رجوع" title="رجوع">
             <ArrowRight aria-hidden className="size-5" />
@@ -122,27 +124,29 @@ export function OrderPage({ id, viewOnly }: { id: string; viewOnly: boolean }) {
         </Button>
         {data && (
           <>
-            <h2
-              ref={heading}
-              tabIndex={-1}
-              className="text-xl font-bold tabular-nums outline-none sm:text-2xl"
-            >
-              طلب رقم {data.order_no}
-            </h2>
-            <span
-              className={`rounded-md px-2 py-0.5 font-semibold ${
-                data.status === "new"
-                  ? "bg-primary text-primary-foreground"
-                  : data.status === "ready"
-                    ? "bg-foreground text-background"
-                    : `bg-card ${data.status === "rejected" ? "text-destructive" : ""}`
-              }`}
-            >
-              {stateName(data)}
-            </span>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+              <h2
+                ref={heading}
+                tabIndex={-1}
+                className="text-xl font-bold tabular-nums outline-none sm:text-2xl"
+              >
+                طلب رقم {data.order_no}
+              </h2>
+              <span
+                className={`rounded-md px-2 py-0.5 font-semibold ${
+                  data.status === "new"
+                    ? "bg-primary text-primary-foreground"
+                    : data.status === "ready"
+                      ? "bg-foreground text-background"
+                      : `bg-card ${data.status === "rejected" ? "text-destructive" : ""}`
+                }`}
+              >
+                {stateName(data)}
+              </span>
+            </div>
             <Button
               variant="outline"
-              className="ms-auto h-11 max-sm:px-3.5 print:hidden"
+              className="h-11 max-sm:px-3.5 print:hidden"
               onClick={() => window.print()}
             >
               <Printer aria-hidden className="size-4" />
@@ -151,19 +155,12 @@ export function OrderPage({ id, viewOnly }: { id: string; viewOnly: boolean }) {
           </>
         )}
       </div>
-      {data ? (
+      {data === null ? (
+        <p className="rounded-xl bg-card p-10 text-center">هذا الطلب غير موجود.</p>
+      ) : data ? (
         <Details order={data} viewOnly={viewOnly} />
       ) : (
-        <div className="space-y-4 rounded-xl bg-card p-10 text-center text-muted-foreground">
-          <p>
-            {error
-              ? "تعذّر التحميل. تحقق من الإنترنت."
-              : data === null
-                ? "هذا الطلب غير موجود."
-                : "جارٍ التحميل"}
-          </p>
-          {error && <Button onClick={() => void refetch()}>إعادة المحاولة</Button>}
-        </div>
+        <Status error={error} retry={() => void refetch()} />
       )}
     </div>
   );
@@ -179,10 +176,24 @@ const Card = ({ title, children }: { title: string; children: ReactNode }) => (
 const when = (time: string) =>
   riyadh(time, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
 
+/** shortcut: the ticks stay on this device; save them with the order when two screens must share them. */
+function useTicks(id: string) {
+  const key = `prepared-${id}`;
+  const [done, setDone] = useState<number[]>(() => JSON.parse(sessionStorage.getItem(key) ?? "[]"));
+  const tick = (line: number) => {
+    const next = done.includes(line) ? done.filter((i) => i !== line) : [...done, line];
+    sessionStorage.setItem(key, JSON.stringify(next));
+    setDone(next);
+  };
+  return [done, tick] as const;
+}
+
 function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
   const { toCar, note } = splitCar(order.note);
   const owed = isOwed(order);
   const online = order.payment_id && order.payment_id !== AT_PICKUP;
+  const preparing = order.status === "accepted" && !viewOnly;
+  const [done, tick] = useTicks(order.id);
   const facts = [
     ["وقت الطلب", when(order.paid_at ?? order.created_at)],
     ["النوع", typeName(order)],
@@ -202,7 +213,8 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
           : "استلمه العميل",
       order.closed_at,
     ],
-  ].filter((step): step is [string, string] => Boolean(step[1]));
+  ] as [string, string | null][];
+  const over = order.status === "rejected" || order.status === "collected";
 
   return (
     <>
@@ -237,9 +249,30 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
 
       <div className="grid items-start gap-4 lg:grid-cols-[1fr_20rem]">
         <Card title="الأصناف">
+          {preparing && (
+            <p role="status" className="-mt-2 mb-3 text-muted-foreground print:hidden">
+              {done.length === order.items.length
+                ? "جُهّزت كل الأصناف. اضغط «الطلب جاهز»."
+                : done.length
+                  ? `جُهّز ${done.length} من ${order.items.length}`
+                  : "اضغط على الصنف عند تجهيزه."}
+            </p>
+          )}
           <ul className="divide-y">
             {order.items.map((line, i) => (
-              <li key={i} className="flex gap-3 py-3 first:pt-0">
+              <li
+                key={i}
+                className={`relative flex gap-3 py-3 first:pt-0 ${done.includes(i) ? "text-muted-foreground" : ""}`}
+              >
+                {preparing && (
+                  <Checkbox
+                    aria-label={`جُهّز ${line.name}`}
+                    checked={done.includes(i)}
+                    onCheckedChange={() => tick(i)}
+                    // The whole line can be tapped, not only the small box.
+                    className="mt-1 size-6 shrink-0 after:absolute after:inset-0 print:hidden"
+                  />
+                )}
                 <span className="text-lg font-bold tabular-nums text-primary">
                   {line.quantity}×
                 </span>
@@ -299,12 +332,27 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
           </Card>
           <Card title="سجل الطلب">
             <ol className="space-y-3">
-              {history.map(([name, time]) => (
-                <li key={name}>
-                  <p className="font-semibold">{name}</p>
-                  <p className="tabular-nums text-muted-foreground">{when(time)}</p>
-                </li>
-              ))}
+              {/* A closed order shows only what happened. An open one also shows what is left. */}
+              {history
+                .filter(([, time]) => time || !over)
+                .map(([name, time]) => (
+                  <li key={name} className="flex gap-3">
+                    <span
+                      aria-hidden
+                      className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full ${
+                        time ? "bg-foreground text-background" : "border-2"
+                      }`}
+                    >
+                      {time && <Check className="size-3.5" />}
+                    </span>
+                    <div>
+                      <p className={time ? "font-semibold" : "text-muted-foreground"}>{name}</p>
+                      <p className="tabular-nums text-muted-foreground">
+                        {time ? when(time) : <span className="sr-only">لم يحدث بعد</span>}
+                      </p>
+                    </div>
+                  </li>
+                ))}
             </ol>
             {online && (
               <p className="mt-3 border-t pt-3 text-sm text-muted-foreground">

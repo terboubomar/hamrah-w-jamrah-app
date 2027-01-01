@@ -3,7 +3,7 @@ import {
   periodStart,
   readRole,
   sellable,
-  summarise,
+  compare,
   type Role,
   type Sale,
 } from "./admin";
@@ -208,7 +208,8 @@ async function everyOrder(filter: OrderFilter) {
 const everything = { search: "", state: "all", type: "all" } as const;
 
 export async function loadDashboard(days: number) {
-  return { ...summarise(await everyOrder({ ...everything, days }), days), testMode: isTestMode() };
+  const orders = await everyOrder({ ...everything, days: days * 2 });
+  return { ...compare(orders, days), testMode: isTestMode() };
 }
 
 const SHOWN = 50;

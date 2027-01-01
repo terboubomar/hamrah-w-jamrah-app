@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   Banknote,
   Car,
+  Clock,
   History,
   LayoutDashboard,
   LogOut,
@@ -28,11 +29,13 @@ import {
   MenuTab,
   OrderLogTab,
   SettingsTab,
+  Status,
   type StoreSettings,
 } from "@/components/admin";
 import { EmployeesTab } from "@/components/employees";
 import { NewOrder } from "@/components/new-order";
 import { NextStep, OrderPage } from "@/components/order-page";
+import { QuickSearch } from "@/components/quick-search";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -220,7 +223,14 @@ function Board({ role }: { role: Role }) {
   const opened = useSyncExternalStore(onHash, openedOrder, () => null);
   const [ordering, setOrdering] = useState(false);
   const [page, setPage] = useState(admin ? "home" : "orders");
+  const [logSearch, setLogSearch] = useState("");
   const client = useQueryClient();
+  const goTo = (next: string, search = "") => {
+    setLogSearch(search);
+    setPage(next);
+    if (opened) window.location.hash = "";
+    window.scrollTo(0, 0);
+  };
   const orders = useQuery({
     queryKey: ["orders"],
     queryFn: async () => {
@@ -287,10 +297,7 @@ function Board({ role }: { role: Role }) {
     <Tabs
       dir="rtl"
       value={page}
-      onValueChange={(next) => {
-        setPage(next);
-        window.scrollTo(0, 0);
-      }}
+      onValueChange={(next) => goTo(next)}
       className="min-h-screen lg:flex"
     >
       <aside className="print:hidden fixed inset-x-0 bottom-0 z-20 border-t bg-card pb-[env(safe-area-inset-bottom)] lg:sticky lg:top-0 lg:h-screen lg:w-60 lg:shrink-0 lg:border-e lg:border-t-0 lg:p-3">
@@ -309,6 +316,7 @@ function Board({ role }: { role: Role }) {
             <TabsTrigger
               key={value}
               value={value}
+              // Pressing the page you are on still closes the open order.
               onClick={() => opened && (window.location.hash = "")}
               className="relative min-h-14 min-w-0 flex-auto flex-col gap-1 px-0 text-xs font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none lg:min-h-11 lg:w-full lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-base"
             >
@@ -324,14 +332,20 @@ function Board({ role }: { role: Role }) {
         </TabsList>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
-        <header className="print:hidden flex min-h-16 flex-wrap items-center gap-x-4 bg-card px-5 py-2">
-          <h1 className="text-xl font-bold">
+        <header className="print:hidden flex min-h-16 items-center gap-x-4 bg-card px-5 py-2">
+          <h1 className="min-w-0 truncate text-xl font-bold">
             {page === "orders" && ordering
               ? "طلب هاتفي"
               : shown.find((p) => p.value === page)?.name}
           </h1>
           <div className="ms-auto flex items-center gap-1">
             <OpenSwitch viewOnly={!branch} />
+            <QuickSearch
+              pages={shown}
+              orders={all.filter((o) => o.status !== "rejected")}
+              goTo={goTo}
+              {...(role === "cashier" ? {} : { searchLog: (number) => goTo("log", number) })}
+            />
             <Button
               variant="ghost"
               size="icon"
@@ -385,7 +399,7 @@ function Board({ role }: { role: Role }) {
             </TabsContent>
             {(admin || !branch) && (
               <TabsContent value="log" className="mt-0">
-                <OrderLogTab role={role} />
+                <OrderLogTab key={logSearch} role={role} search={logSearch} />
               </TabsContent>
             )}
             <TabsContent value="menu" className="mt-0">
@@ -429,13 +443,9 @@ function useSettings() {
 }
 
 function Settings() {
-  const { data, error } = useSettings();
+  const { data, error, refetch } = useSettings();
   if (data) return <SettingsTab settings={data} />;
-  return (
-    <p className="p-10 text-center text-muted-foreground">
-      {error ? "تعذّر التحميل. تحقق من الإنترنت." : "جارٍ التحميل"}
-    </p>
-  );
+  return <Status error={error} retry={() => void refetch()} />;
 }
 
 function OpenSwitch({ viewOnly }: { viewOnly: boolean }) {
@@ -460,7 +470,10 @@ function OpenSwitch({ viewOnly }: { viewOnly: boolean }) {
         disabled={open === undefined || change.isPending}
         onCheckedChange={(next) => change.mutate(next)}
       />
-      {open ? "نستقبل الطلبات" : "الطلبات متوقفة"}
+      <span>
+        {open ? "نستقبل" : "أوقفنا"}
+        <span className="max-sm:sr-only"> الطلبات</span>
+      </span>
     </label>
   );
 }
@@ -537,10 +550,20 @@ function OrderList({
           </button>
         ))}
       </div>
-      {list.length === 0 ? (
-        <p className="rounded-xl bg-card p-10 text-center text-muted-foreground">
-          {orders ? "لا توجد طلبات" : "جارٍ التحميل"}
-        </p>
+      {!orders ? (
+        <Status error={null} retry={() => {}} />
+      ) : list.length === 0 ? (
+        <div className="grid justify-items-center gap-1 rounded-xl bg-card p-10 text-center">
+          <ShoppingBag aria-hidden className="mb-2 size-8 text-muted-foreground" />
+          <p className="text-lg font-bold">
+            {only === "all" ? "لا توجد طلبات مفتوحة" : "لا توجد طلبات بهذه الحالة"}
+          </p>
+          <p className="text-muted-foreground">
+            {only === "all"
+              ? "يظهر الطلب الجديد هنا فور وصوله، دون تحديث الصفحة."
+              : "اضغط «الكل» لترى بقية الطلبات."}
+          </p>
+        </div>
       ) : (
         <ul className="divide-y rounded-xl bg-card">
           {list.map((order) => (
@@ -554,6 +577,8 @@ function OrderList({
 
 const minutesSince = (time: string, now: number) =>
   Math.max(0, Math.floor((now - Date.parse(time)) / 60_000));
+// shortcut: one limit for every order; make it a setting when the branch asks for its own.
+const LONG_WAIT = 20;
 const span = (minutes: number) =>
   minutes < 60 ? `${minutes} د` : `${Math.floor(minutes / 60)} س ${minutes % 60} د`;
 
@@ -565,6 +590,9 @@ function OrderRow({ order, now, viewOnly }: { order: Order; now: number; viewOnl
   const { toCar, note } = splitCar(order.note);
   const DeliveryIcon = order.fulfilment === "delivery" ? Truck : Store;
   const state = states.find((s) => s.status === order.status);
+  const waited = minutesSince(order.paid_at, now);
+  // A ready order waits for its customer, not for the kitchen.
+  const long = order.status !== "ready" && waited >= LONG_WAIT;
 
   return (
     <li className="relative flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-muted/50">
@@ -584,8 +612,15 @@ function OrderRow({ order, now, viewOnly }: { order: Order; now: number; viewOnl
             <DeliveryIcon aria-hidden className="size-4" />
             {order.fulfilment === "delivery" ? "توصيل" : "استلام"}
           </span>
-          <span className="tabular-nums text-muted-foreground">
-            {time}، منذ {span(minutesSince(order.paid_at, now))}
+          <span
+            className={`inline-flex items-center gap-1.5 tabular-nums ${
+              long
+                ? "rounded-md bg-primary/10 px-2 py-0.5 font-bold text-destructive"
+                : "text-muted-foreground"
+            }`}
+          >
+            <Clock aria-hidden className="size-4" />
+            {long ? `ينتظر منذ ${span(waited)}` : `${time}، منذ ${span(waited)}`}
           </span>
         </span>
         <span className="block">

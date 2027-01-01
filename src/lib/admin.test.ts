@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  compare,
   customersOf,
   payName,
   periodStart,
@@ -114,6 +115,21 @@ describe("admin rules", () => {
       [3000, 2],
     ]);
     expect(summarise([], 1, now).average).toBe(0);
+  });
+  it("compares with the period before, up to the same hour", () => {
+    const at = (total: number, paid_at: string) => order(total, { paid_at });
+    const result = compare(
+      [
+        at(3000, "2027-01-01T20:00:00+03:00"),
+        at(1000, "2026-12-31T20:00:00+03:00"),
+        // Yesterday, but later than it is now.
+        at(9000, "2027-01-01T03:00:00+03:00"),
+        at(9000, "2026-12-31T05:00:00+03:00"),
+      ],
+      1,
+      now,
+    );
+    expect(result).toMatchObject({ revenue: 3000, before: { revenue: 1000, count: 1 } });
   });
   it("groups customers by phone", () => {
     const rows = [

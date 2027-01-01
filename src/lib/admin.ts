@@ -151,6 +151,25 @@ export function summarise(orders: Sale[], days: number, now = Date.now()) {
   };
 }
 
+/**
+ * The period and the one before it, up to the same hour: this morning is compared with yesterday
+ * morning, not with all of yesterday. Expects the orders of both periods.
+ */
+export function compare(orders: Sale[], days: number, now = Date.now()) {
+  const start = periodStart(days, now).getTime();
+  const within = (from: number, to: number) =>
+    orders.filter((o) => Date.parse(o.paid_at) >= from && Date.parse(o.paid_at) < to);
+  const { revenue, count, average, completed } = summarise(
+    within(start - days * DAY, now - days * DAY),
+    days,
+    now,
+  );
+  return {
+    ...summarise(within(start, Infinity), days, now),
+    before: { revenue, count, average, completed },
+  };
+}
+
 /** One row per phone number, latest buyer first. Expects the newest order first. */
 export function customersOf(
   orders: Pick<

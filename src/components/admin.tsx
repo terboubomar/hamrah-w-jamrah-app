@@ -12,6 +12,8 @@ import {
   Search,
   ShoppingBag,
   Store,
+  TrendingDown,
+  TrendingUp,
   Truck,
   type LucideIcon,
 } from "lucide-react";
@@ -36,6 +38,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -83,7 +86,12 @@ export function Status({ error, retry }: { error: unknown; retry: () => void }) 
       </Button>
     </div>
   ) : (
-    <p className="p-10 text-center text-muted-foreground">جارٍ التحميل</p>
+    <div role="status" className="space-y-3">
+      <span className="sr-only">جارٍ التحميل</span>
+      {[0, 1, 2, 3].map((row) => (
+        <Skeleton key={row} className="h-16 rounded-xl" />
+      ))}
+    </div>
   );
 }
 
@@ -391,7 +399,9 @@ export function DashboardTab() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <PeriodPicker days={days} pick={setDays} />
-        <p className="text-muted-foreground">يبدأ اليوم 6:00 صباحًا.</p>
+        <p className="text-muted-foreground">
+          يبدأ اليوم 6:00 صباحًا. المقارنة مع الفترة السابقة حتى هذه الساعة.
+        </p>
       </div>
       {!data ? (
         <Status error={sales.error} retry={() => void sales.refetch()} />
@@ -403,14 +413,23 @@ export function DashboardTab() {
             </p>
           )}
           <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Figure icon={Banknote} label="المبيعات" value={`${formatSar(data.revenue)} ر.س`} />
-            <Figure icon={ShoppingBag} label="عدد الطلبات" value={data.count} />
-            <Figure icon={CircleCheck} label="الطلبات المكتملة" value={data.completed} />
-            <Figure icon={Receipt} label="متوسط الطلب" value={`${formatSar(data.average)} ر.س`} />
-            <Figure icon={Store} label="استلام من الفرع" value={data.pickup} />
-            <Figure icon={Car} label="استلام من السيارة" value={data.car} />
-            <Figure icon={Truck} label="طلبات التوصيل" value={data.delivery} />
-            <Figure icon={CircleX} label="طلبات مرفوضة" value={data.rejected} />
+            {(
+              [
+                [Banknote, "المبيعات", "revenue", true],
+                [ShoppingBag, "عدد الطلبات", "count", false],
+                [Receipt, "متوسط الطلب", "average", true],
+                [CircleCheck, "الطلبات المكتملة", "completed", false],
+              ] as const
+            ).map(([icon, label, key, money]) => (
+              <Figure
+                key={key}
+                icon={icon}
+                label={label}
+                value={money ? `${formatSar(data[key])} ر.س` : data[key]}
+                now={data[key]}
+                before={data.before[key]}
+              />
+            ))}
           </dl>
           {data.count === 0 ? (
             <p className="rounded-xl border border-dashed p-10 text-center text-muted-foreground">
@@ -419,20 +438,23 @@ export function DashboardTab() {
           ) : (
             <div className={days === 1 ? "" : "grid items-start gap-5 xl:grid-cols-[3fr_2fr]"}>
               {days !== 1 && <DailyChart key={days} daily={data.daily} />}
-              <section className="rounded-xl bg-card p-5">
-                <h2 className="mb-2 text-lg font-bold">الأكثر طلبًا</h2>
-                <ol className="divide-y">
-                  {data.best.map((item) => (
-                    <li key={item.name} className="flex items-baseline gap-3 py-2.5">
-                      <span className="w-10 font-bold tabular-nums">{item.quantity}×</span>
-                      <span className="flex-1 font-semibold">{item.name}</span>
-                      <span className="tabular-nums text-muted-foreground">
-                        {formatSar(item.total)} ر.س
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </section>
+              <div className={`grid items-start gap-5 ${days === 1 ? "md:grid-cols-2" : ""}`}>
+                <OrderTypes data={data} />
+                <section className="rounded-xl bg-card p-5">
+                  <h2 className="mb-2 text-lg font-bold">الأكثر طلبًا</h2>
+                  <ol className="divide-y">
+                    {data.best.map((item) => (
+                      <li key={item.name} className="flex items-baseline gap-3 py-2.5">
+                        <span className="w-10 font-bold tabular-nums">{item.quantity}×</span>
+                        <span className="flex-1 font-semibold">{item.name}</span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {formatSar(item.total)} ر.س
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              </div>
             </div>
           )}
         </>
@@ -445,16 +467,29 @@ function Figure({
   icon: Icon,
   label,
   value,
+  now,
+  before,
 }: {
   icon: LucideIcon;
   label: string;
   value: string | number;
+  now: number;
+  before: number;
 }) {
+  // Nothing to compare with in the first days.
+  const change = before ? Math.round(((now - before) / before) * 100) : null;
+  const Trend = change && change < 0 ? TrendingDown : TrendingUp;
   return (
     <div className="flex items-center gap-3 rounded-xl bg-card p-4">
       <div className="min-w-0 flex-1">
         <dt className="text-sm text-muted-foreground">{label}</dt>
-        <dd className="text-lg font-bold tabular-nums sm:text-xl">{value}</dd>
+        <dd className="text-xl font-bold tabular-nums sm:text-2xl">{value}</dd>
+        {change !== null && (
+          <dd className="flex items-center gap-1 text-sm tabular-nums text-muted-foreground">
+            {change !== 0 && <Trend aria-hidden className="size-4 shrink-0" />}
+            {change === 0 ? "مثل السابقة" : `${change > 0 ? "أعلى" : "أقل"} ${Math.abs(change)}%`}
+          </dd>
+        )}
       </div>
       <Icon
         aria-hidden
@@ -464,7 +499,43 @@ function Figure({
   );
 }
 
-type Daily = Awaited<ReturnType<typeof dashboardFn>>["daily"];
+type Totals = Awaited<ReturnType<typeof dashboardFn>>;
+type Daily = Totals["daily"];
+
+function OrderTypes({ data }: { data: Totals }) {
+  const rows = [
+    { name: orderTypes.pickup, icon: Store, count: data.pickup },
+    { name: orderTypes.car, icon: Car, count: data.car },
+    { name: orderTypes.delivery, icon: Truck, count: data.delivery },
+  ];
+  return (
+    <section className="rounded-xl bg-card p-5">
+      <h2 className="mb-3 text-lg font-bold">أنواع الطلبات</h2>
+      <ul className="space-y-3">
+        {rows.map(({ name, icon: Icon, count }) => (
+          <li key={name}>
+            <p className="flex items-center gap-2">
+              <Icon aria-hidden className="size-4 text-muted-foreground" />
+              <span className="flex-1 font-semibold">{name}</span>
+              <span className="font-bold tabular-nums">{count}</span>
+            </p>
+            <div aria-hidden className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-foreground"
+                style={{ width: `${(count / data.count) * 100}%` }}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-4 flex items-center gap-2 border-t pt-3">
+        <CircleX aria-hidden className="size-4 text-muted-foreground" />
+        <span className="flex-1">مرفوضة، غير محسوبة</span>
+        <span className="font-bold tabular-nums">{data.rejected}</span>
+      </p>
+    </section>
+  );
+}
 
 function DailyChart({ daily }: { daily: Daily }) {
   const [picked, setPicked] = useState<number | null>(null);
@@ -584,12 +655,12 @@ function save(name: string, text: string) {
 // Spaces keep the first zero when Excel opens the file.
 const spaced = (phone: string) => phone.replace(/^(\d{3})(\d{3})(\d+)$/, "$1 $2 $3");
 
-export function OrderLogTab({ role }: { role: Role }) {
+export function OrderLogTab({ role, search = "" }: { role: Role; search?: string }) {
   const load = useServerFn(ordersFn);
   const loadAll = useServerFn(exportOrdersFn);
   const [filter, setFilter] = useState({
     days: 7 as Days,
-    search: "",
+    search,
     state: "all" as keyof typeof states,
     type: "all" as keyof typeof types,
   });
@@ -653,6 +724,7 @@ export function OrderLogTab({ role }: { role: Role }) {
             maxLength={30}
             aria-label="رقم الطلب أو الجوال"
             placeholder="رقم الطلب أو الجوال"
+            defaultValue={search}
             className="h-12 text-base"
             // Clearing the box brings the full list back.
             onChange={(event) => event.target.value || change({ search: "" })}
