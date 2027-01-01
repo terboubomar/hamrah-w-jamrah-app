@@ -147,7 +147,7 @@ export function addToCart(item: MenuItem, choiceIds: string[], quantity: number,
 }
 
 /** The note a one-tap add carries: what this customer always leaves out. */
-export const usualNote = (item: MenuItem) => joinNote(removable(state.menu, item).filter((part) => state.dislikes.includes(part)), "");
+export const usualNote = (item: MenuItem, choiceIds: string[] = []) => joinNote(removable(state.menu, item, choiceIds).filter((part) => state.dislikes.includes(part)), "");
 
 export function saveDislikes(dislikes: string[]) {
   set({ dislikes });

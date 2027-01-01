@@ -31,7 +31,7 @@ function Card({ id, item, choiceIds, choiceNames, wide }: Omit<Pick, "key"> & { 
   const router = useRouter();
   const c = useThemeColors();
   const { cart } = useStore();
-  const note = usualNote(item);
+  const note = usualNote(item, choiceIds);
   const inCart = cart.find((l) => l.key === (note ? `${id}|${note}` : id))?.quantity ?? 0;
   const price = item.price + item.options.reduce((sum, o) => sum + o.choices.reduce((s, ch) => s + (choiceIds.includes(`${o.id}:${ch.id}`) ? ch.price : 0), 0), 0);
   const opens = wide || item.options.some((o) => o.choices.filter((ch) => choiceIds.includes(`${o.id}:${ch.id}`)).length < o.min);

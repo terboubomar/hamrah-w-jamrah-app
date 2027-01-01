@@ -87,14 +87,23 @@ export function mealAdds(menu: Menu | null, item: MenuItem) {
 }
 
 // shortcut: read from the item's own description, so a part the menu does not mention is not offered; list them in the database when the cashier can edit the menu.
-const PARTS = ["ثوم", "طحينة", "خس", "طماطم", "بصل", "بقدونس", "مخلل", "حمص", "بطاطس"];
+const PLATES = "صحن الشاورما العربى";
+const PARTS = ["ثوم", "ثوم حار", "طحينة", "خس", "طماطم", "بصل", "بقدونس", "مخلل", "حمص", "بطاطس"];
 
-/** What the customer can leave out of this sandwich. Empty for offers, plates and sides. */
-export function removable(menu: Menu | null, item: MenuItem) {
-  const section = menu?.categories.find((category) => category.id === item.category_id);
-  if (!section || !MEAL_WITH.includes(section.name)) return [];
+/** What the customer can leave out. An offer's parts are those of the sandwiches picked in it or named in its description. Empty for sides and drinks. */
+export function removable(menu: Menu | null, item: MenuItem, choiceIds: string[] = []) {
+  const section = (of: MenuItem) => menu?.categories.find((category) => category.id === of.category_id)?.name ?? "";
+  const own = partsIn(item);
+  if (!OFFERS.includes(section(item))) return [...MEAL_WITH, PLATES].includes(section(item)) ? own : [];
+  const picked = item.options.flatMap((o) => o.choices.filter((ch) => choiceIds.includes(`${o.id}:${ch.id}`)).map((ch) => ch.name));
+  const inside = menu?.items.filter((i) => MEAL_WITH.includes(section(i)) && (picked.includes(i.name) || item.description?.includes(i.name))) ?? [];
+  // What the offer itself names is a side of its own, such as the box of hummus, and not a part of a sandwich.
+  return PARTS.filter((part) => !own.includes(part) && inside.some((i) => partsIn(i).includes(part)));
+}
+
+function partsIn(item: MenuItem) {
   const words = (item.description ?? "").split(/[^\u0621-\u064A]+/).map((word) => word.replace(/ه$/, "ة").replace(/^و?(ال)?/, ""));
-  return PARTS.filter((part) => words.includes(part));
+  return PARTS.filter((part) => ` ${words.join(" ")} `.includes(` ${part} `));
 }
 
 const WITHOUT = "بدون ";

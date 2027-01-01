@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import type { MenuItem, MenuOption } from "@/lib/api";
 import { success } from "@/lib/haptics";
-import { joinNote, mealAdds, removable, splitNote } from "@/lib/orders";
+import { joinNote, mealAdds, OFFERS, removable, splitNote } from "@/lib/orders";
 import { addToCart, type CartLine, sar, saveDislikes, useMenu, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 
@@ -38,11 +38,16 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
   const [adds, setAdds] = useState<string[]>([]);
   const menu = useMenu();
   const { dislikes } = useStore();
-  const parts = removable(menu, item);
+  const parts = removable(menu, item, picked);
+  const offer = menu?.categories.some((category) => category.id === item.category_id && OFFERS.includes(category.name));
   const usual = parts.filter((part) => dislikes.includes(part));
-  const [before] = useState(() => (editing ? splitNote(editing.note ?? "", parts) : { without: usual, text: "" }));
+  const [before] = useState(() => (editing ? splitNote(editing.note ?? "", parts) : { without: dislikes, text: "" }));
   const [without, setWithout] = useState(before.without);
-  const [always, setAlways] = useState(!editing && usual.length > 0);
+  // In the menu's order, so the same choices always make the same cart line. An offer's parts change with its sandwiches.
+  const left = parts.filter((part) => without.includes(part));
+  // Until the customer touches it, the box shows whether something here is already remembered.
+  const [touched, setTouched] = useState<boolean | null>(null);
+  const always = touched ?? (!editing && usual.length > 0);
   const [note, setNote] = useState(before.text);
 
   const inOption = (option: MenuOption) => picked.filter((p) => option.choices.some((ch) => p === `${option.id}:${ch.id}`));
@@ -81,8 +86,6 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
             disabled={Boolean(missing)}
             onPress={() => {
               success();
-              // In the menu's order, so the same choices always make the same cart line.
-              const left = parts.filter((part) => without.includes(part));
               if (always || (!editing && usual.length)) saveDislikes([...dislikes.filter((part) => !parts.includes(part)), ...(always ? left : [])]);
               addToCart(item, picked, quantity, joinNote(left, note), editing?.key);
               for (const add of added) addToCart(add, [], quantity);
@@ -140,9 +143,9 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
       ))}
       {parts.length ? (
         <View className="gap-3">
-          <View className="flex-row items-baseline justify-between">
-            <Text variant="subtitle">على ذوقك</Text>
-            <Text variant="caption">المس ما لا تريده</Text>
+          <View className="flex-row items-baseline justify-between gap-4">
+            <Text variant="subtitle" className="shrink-0">على ذوقك</Text>
+            <Text variant="caption" className="shrink">{offer ? "المس ما لا تريده في كل الساندوتشات" : "المس ما لا تريده"}</Text>
           </View>
           <View className="flex-row flex-wrap gap-2">
             {parts.map((part) => {
@@ -161,12 +164,12 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
               );
             })}
           </View>
-          {without.length || always ? (
-            <Pressable accessibilityRole="checkbox" aria-checked={always} onPress={() => setAlways(!always)} className="min-h-[44px] flex-row items-center gap-3 active:opacity-60">
+          {left.length || usual.length ? (
+            <Pressable accessibilityRole="checkbox" aria-checked={always} onPress={() => setTouched(!always)} className="min-h-[44px] flex-row items-center gap-3 active:opacity-60">
               <View className={`h-6 w-6 items-center justify-center rounded-md border-2 ${always ? "border-primary bg-primary" : "border-muted-foreground"}`}>
                 {always ? <View className="h-2 w-2 rounded-sm bg-primary-foreground" /> : null}
               </View>
-              <Text className="flex-1">تذكّر اختياري في كل الساندوتشات</Text>
+              <Text className="flex-1">تذكّر اختياري في كل الأصناف</Text>
             </Pressable>
           ) : null}
         </View>
@@ -207,7 +210,7 @@ function ItemDetails({ item, editing }: { item: MenuItem; editing?: CartLine }) 
         hint="الملاحظة لا تغيّر السعر. إن كانت لديك حساسية، فاتصل بالفرع قبل الطلب."
         value={note}
         onChangeText={setNote}
-        maxLength={90}
+        maxLength={70}
         multiline
       />
     </Screen>
