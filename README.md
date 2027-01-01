@@ -46,7 +46,7 @@ Secrets needed in Lovable (never in this repo, which is public):
 |---|---|
 | `MOYASAR_SECRET_KEY` | payments |
 | `ONESIGNAL_APP_ID`, `ONESIGNAL_API_KEY` | app notifications for order updates |
-| `ONESIGNAL_SMS_FROM` (approved sender name) | sign-in by SMS code, with the two above |
+| `ONESIGNAL_SMS_FROM` (approved sender name) | sign-in by SMS code and payment links by SMS, with the two above |
 
 Notifications also need the Apple (APNs) and Google (Firebase) credentials in OneSignal, and an installed app build.
 

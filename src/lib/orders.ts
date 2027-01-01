@@ -44,6 +44,17 @@ export const AT_PICKUP = "at_pickup";
 export const isOwed = (o: { payment_id: string | null; status: OrderStatus }) =>
   o.payment_id === AT_PICKUP && o.status !== "collected" && o.status !== "rejected";
 
+/**
+ * In `payment_id` while the call center keeps an unfinished order for later. It was never sent, so it stays "pending".
+ * shortcut: a word in an existing column, like AT_PICKUP; give held orders a table at the next database change.
+ */
+export const HELD = { link: "held_link", pickup: "held_pickup" };
+
+/** The SMS a caller gets. Moyasar closes the link 20 minutes after the order. See createInvoice. */
+export const LINK_MINUTES = 20;
+export const linkText = (o: { orderNo: number; total: number; paymentUrl: string }) =>
+  `حمرة وجمرة: ادفع ${formatSar(o.total)} ر.س خلال ${LINK_MINUTES} دقيقة من طلبك رقم ${o.orderNo}:\n${o.paymentUrl}`;
+
 export type PaymentStatus = "pending" | "paid" | "refunded" | "refund_failed";
 
 export const latinDigits = (text: string) =>

@@ -1,13 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as RadioGroup from "@radix-ui/react-radio-group";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowRight,
   CircleCheck,
   Clock,
   Copy,
-  MessageCircle,
+  MessageSquare,
   Minus,
   Pause,
   Plus,
@@ -34,11 +34,20 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { riyadh } from "@/lib/admin";
-import { callMenuFn, createOrderFn } from "@/lib/cashier.functions";
+import {
+  callMenuFn,
+  createOrderFn,
+  holdOrderFn,
+  takeHeldOrderFn,
+  textLinkFn,
+} from "@/lib/cashier.functions";
 import {
   choicesAgain,
   formatSar,
+  HELD,
   latinDigits,
+  LINK_MINUTES,
+  linkText,
   normalizePhone,
   priceCart,
   type MenuItem,
@@ -60,7 +69,15 @@ type Draft = {
   pay: "link" | "pickup";
   lines: Line[];
 };
-type Created = { orderNo: number; total: number; phone: string; paymentUrl: string | null };
+type Created = {
+  orderNo: number;
+  total: number;
+  phone: string;
+  paymentUrl: string | null;
+  sms: "sent" | "failed" | "off";
+};
+
+type LinkOrder = { orderNo: number; total: number; phone: string; paymentUrl: string };
 
 const blank = (): Draft => ({
   key: crypto.randomUUID(),
@@ -88,16 +105,33 @@ const problems: Record<string, string> = {
   too_many_attempts: "لهذا الجوال طلبات كثيرة لم تُدفع. حاول بعد ربع ساعة.",
 };
 
-// Moyasar closes the link after this long. See createInvoice.
-const LINK_MINUTES = 20;
+/** Past lines on today's menu. Says which ones are gone. */
+function linesAgain(past: OrderLine[], items: MenuItem[]): Line[] {
+  const gone: string[] = [];
+  const found = past.flatMap((line) => {
+    const item = items.find((i) => i.id === line.item_id);
+    const choiceIds = item && choicesAgain(line.choices, item);
+    if (item && choiceIds)
+      return {
+        key: crypto.randomUUID(),
+        item,
+        choiceIds,
+        note: line.note ?? "",
+        quantity: line.quantity,
+      };
+    gone.push(line.name);
+    return [];
+  });
+  if (gone.length) toast.error(`غير متوفر الآن: ${gone.join("، ")}.`);
+  return found;
+}
+
 const MINUTE = 60_000;
 
 /** An order the call center takes on the phone. */
 export function NewOrder({ back }: { back: () => void }) {
   const [view, setView] = useState<"new" | "waiting">("new");
   const [draft, setDraft] = useState(blank);
-  // shortcut: kept in this page only, so a reload loses them; store them in the database if agents need to share them.
-  const [held, setHeld] = useState<Draft[]>([]);
   const [created, setCreated] = useState<Created | null>(null);
   // The same order sent twice keeps its id, so a second press cannot create a second order.
   const ids = useRef(new Map<string, string>());
@@ -126,20 +160,58 @@ export function NewOrder({ back }: { back: () => void }) {
     },
     refetchInterval: 15_000,
   });
-  const waiting = held.length + (unpaid.data?.length ?? 0);
+  const held = useQuery({
+    queryKey: ["orders", "held"],
+    queryFn: async () => {
+      const { data, error } = await db
+        .from("orders")
+        .select("id, customer_name, items, total, created_at")
+        .eq("payment_status", "pending")
+        .in("payment_id", Object.values(HELD))
+        .order("created_at");
+      if (error) throw error;
+      return data as {
+        id: string;
+        customer_name: string;
+        items: OrderLine[];
+        total: number;
+        created_at: string;
+      }[];
+    },
+    refetchInterval: 15_000,
+  });
+  const waiting = (held.data?.length ?? 0) + (unpaid.data?.length ?? 0);
 
-  const hold = () => {
-    setHeld([...held, draft]);
-    setDraft(blank());
-    toast.success("عُلّق الطلب. ستجده في المعلّقة.");
-  };
-  const resume = (chosen: Draft) => {
-    const others = held.filter((d) => d.key !== chosen.key);
-    // What was being typed is not lost: it takes the other one's place.
-    setHeld(isBlank(draft) || created ? others : [...others, draft]);
-    setDraft(chosen);
-    setCreated(null);
+  const client = useQueryClient();
+  const loadMenu = useServerFn(callMenuFn);
+  const take = useServerFn(takeHeldOrderFn);
+  // shortcut: a taken order lives in this page until it is sent or held again, so closing the page loses it.
+  const resume = useMutation({
+    mutationFn: async (id: string) => {
+      // The menu first: once taken, the order is no longer in the list.
+      const { items } = await client.fetchQuery({
+        queryKey: ["call-menu"],
+        queryFn: () => loadMenu(),
+      });
+      const order = await take({ data: { id } });
+      return order && { ...blank(), ...order, lines: linesAgain(order.items, items) };
+    },
+    onSuccess: (order) => {
+      if (!order) {
+        toast.error("أخذ هذا الطلب موظف آخر.");
+        return;
+      }
+      setDraft(order);
+      setCreated(null);
+      setView("new");
+    },
+    onError: () => toast.error("لم يُفتح الطلب. حاول مرة أخرى."),
+    onSettled: () => client.invalidateQueries({ queryKey: ["orders", "held"] }),
+  });
+  const open = (id: string) => {
+    if (created || isBlank(draft)) return resume.mutate(id);
     setView("new");
+    toast.error("أرسل الطلب الحالي أو علّقه أولًا.");
   };
 
   return (
@@ -162,18 +234,35 @@ export function NewOrder({ back }: { back: () => void }) {
       </div>
       {view === "waiting" ? (
         <div className="max-w-3xl space-y-6">
-          <Group title="طلبات علّقتها" empty="لا يوجد طلب معلّق">
-            {held.map((d) => (
-              <li key={d.key} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="font-bold">{d.name || d.phone || "بدون اسم"}</p>
-                  <p className="truncate text-muted-foreground">
-                    {d.lines.map((l) => `${l.quantity}× ${l.item.name}`).join("، ") ||
-                      "السلة فارغة"}
+          <Group
+            title="طلبات معلّقة"
+            empty={held.error ? "تعذّر التحميل. تحقق من الإنترنت." : "لا يوجد طلب معلّق"}
+          >
+            {held.data?.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1 basis-48">
+                  <p className="font-bold">
+                    {d.customer_name}{" "}
+                    <span className="font-normal text-muted-foreground">
+                      {riyadh(d.created_at, {
+                        day: "numeric",
+                        month: "long",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  </p>
+                  <p className="text-muted-foreground">
+                    {d.items.map((l) => `${l.quantity}× ${l.name}`).join("، ")}
                   </p>
                 </div>
-                <span className="font-semibold tabular-nums">{formatSar(subtotalOf(d))} ر.س</span>
-                <Button className="h-11" onClick={() => resume(d)}>
+                <span className="font-semibold tabular-nums">{formatSar(d.total)} ر.س</span>
+                <Button
+                  className="h-11"
+                  aria-label={`متابعة طلب ${d.customer_name}`}
+                  disabled={resume.isPending}
+                  onClick={() => open(d.id)}
+                >
                   متابعة الطلب
                 </Button>
               </li>
@@ -213,7 +302,11 @@ export function NewOrder({ back }: { back: () => void }) {
           draft={draft}
           edit={(next) => setDraft((now) => ({ ...now, ...next }))}
           ids={ids.current}
-          hold={hold}
+          held={() => {
+            setDraft(blank());
+            void client.invalidateQueries({ queryKey: ["orders", "held"] });
+            toast.success("عُلّق الطلب. يجده كل الموظفين في المعلّقة.");
+          }}
           clear={() => {
             setDraft(blank());
             toast("مُسح الطلب.", { action: { label: "تراجع", onClick: () => setDraft(draft) } });
@@ -243,19 +336,20 @@ function OrderForm({
   draft,
   edit: update,
   ids,
-  hold,
+  held,
   clear,
   done,
 }: {
   draft: Draft;
   edit: (next: Partial<Draft>) => void;
   ids: Map<string, string>;
-  hold: () => void;
+  held: () => void;
   clear: () => void;
   done: (order: Created) => void;
 }) {
   const loadMenu = useServerFn(callMenuFn);
   const create = useServerFn(createOrderFn);
+  const keep = useServerFn(holdOrderFn);
   const menu = useQuery({
     queryKey: ["call-menu"],
     queryFn: () => loadMenu(),
@@ -271,15 +365,35 @@ function OrderForm({
   const delivery = draft.fulfilment === "delivery";
   const pay = delivery ? "link" : draft.pay;
 
+  type Order = Omit<Parameters<typeof create>[0]["data"], "requestId">;
+  async function once<T extends { ok: boolean }>(
+    name: string,
+    order: Order,
+    run: (requestId: string) => Promise<T>,
+  ) {
+    const body = name + JSON.stringify(order);
+    const requestId = ids.get(body) ?? crypto.randomUUID();
+    ids.set(body, requestId);
+    const result = await run(requestId);
+    if (result.ok) ids.delete(body);
+    return result;
+  }
+  const hold = useMutation({
+    mutationFn: (order: Order) =>
+      once("hold", order, (requestId) => keep({ data: { ...order, requestId } })),
+    onSuccess: (result) =>
+      result.ok
+        ? held()
+        : setError({
+            at: "send",
+            text: problems[result.reason] ?? "لم يُعلّق الطلب. حاول مرة أخرى.",
+          }),
+    onError: () =>
+      setError({ at: "send", text: "لم يُعلّق الطلب. تحقق من الإنترنت ثم حاول مرة أخرى." }),
+  });
   const save = useMutation({
-    mutationFn: async (order: Omit<Parameters<typeof create>[0]["data"], "requestId">) => {
-      const body = JSON.stringify(order);
-      const requestId = ids.get(body) ?? crypto.randomUUID();
-      ids.set(body, requestId);
-      const result = await create({ data: { ...order, requestId } });
-      if (result.ok) ids.delete(body);
-      return result;
-    },
+    mutationFn: (order: Order) =>
+      once("send", order, (requestId) => create({ data: { ...order, requestId } })),
     onSuccess: (result, order) =>
       result.ok
         ? done({ ...result, total, phone: normalizePhone(order.phone) })
@@ -315,27 +429,10 @@ function OrderForm({
     if (same) change(same.key, Math.min(20, same.quantity + next.quantity));
     else edit({ lines: [...lines, { ...next, key: crypto.randomUUID() }] });
   };
-  const again = (past: OrderLine[]) => {
-    const gone: string[] = [];
-    const found = past.flatMap((line) => {
-      const item = items.find((i) => i.id === line.item_id);
-      const choiceIds = item && choicesAgain(line.choices, item);
-      if (item && choiceIds)
-        return {
-          key: crypto.randomUUID(),
-          item,
-          choiceIds,
-          note: line.note ?? "",
-          quantity: line.quantity,
-        };
-      gone.push(line.name);
-      return [];
-    });
-    edit({ lines: [...lines, ...found] });
-    if (gone.length) toast.error(`غير متوفر الآن: ${gone.join("، ")}.`);
-  };
+  const again = (past: OrderLine[]) => edit({ lines: [...lines, ...linesAgain(past, items)] });
+  const busy = save.isPending || hold.isPending;
 
-  function send() {
+  function send(run: (order: Order) => void) {
     const wrong = !lines.length
       ? { at: "cart", text: "أضف صنفًا واحدًا على الأقل." }
       : !isMobile(normalizePhone(draft.phone))
@@ -347,7 +444,7 @@ function OrderForm({
             : null;
     setError(wrong);
     if (wrong) return document.getElementById(`call-${wrong.at}`)?.focus();
-    save.mutate({
+    run({
       name: draft.name.trim(),
       phone: draft.phone,
       fulfilment: draft.fulfilment,
@@ -390,7 +487,7 @@ function OrderForm({
             <Button
               variant="ghost"
               className="h-11 text-destructive hover:text-destructive"
-              disabled={save.isPending}
+              disabled={busy}
               onClick={clear}
             >
               مسح الطلب
@@ -470,8 +567,8 @@ function OrderForm({
           <div className="flex gap-2">
             <Button
               className="h-12 flex-1 text-base"
-              disabled={save.isPending || !settings.is_open}
-              onClick={send}
+              disabled={busy || !settings.is_open}
+              onClick={() => send(save.mutate)}
             >
               {save.isPending
                 ? "جارٍ الإنشاء"
@@ -482,8 +579,8 @@ function OrderForm({
             <Button
               variant="outline"
               className="h-12"
-              disabled={save.isPending || isBlank(draft)}
-              onClick={hold}
+              disabled={busy || isBlank(draft)}
+              onClick={() => send(hold.mutate)}
             >
               <Pause aria-hidden className="size-4" />
               تعليق
@@ -963,28 +1060,42 @@ function ItemSheet({
   );
 }
 
-function SendLink({ order }: { order: Omit<Created, "paymentUrl"> & { paymentUrl: string } }) {
-  const url = order.paymentUrl;
-  const message = `حمرة وجمرة: طلبك رقم ${order.orderNo} بقيمة ${formatSar(order.total)} ر.س. يصل للفرع بعد الدفع من هذا الرابط خلال ${LINK_MINUTES} دقيقة:\n${url}`;
+/** Sends the payment link by SMS, from our sender when it is set up, or from this device's Messages app. */
+function SendLink({ order, again }: { order: LinkOrder; again?: boolean }) {
+  const loadMenu = useServerFn(callMenuFn);
+  const text = useServerFn(textLinkFn);
+  // Sign-in by SMS and these links use the same sender.
+  const ready = useQuery({ queryKey: ["call-menu"], queryFn: () => loadMenu() }).data?.signIn;
+  const send = useMutation({
+    mutationFn: () => text({ data: { orderNo: order.orderNo } }),
+    onSuccess: (sms) =>
+      sms === "sent"
+        ? toast.success(`أُرسل الرابط إلى ${order.phone}.`)
+        : toast.error("لم تُرسل الرسالة. انسخ الرابط وأرسله."),
+    onError: () => toast.error("لم تُرسل الرسالة. انسخ الرابط وأرسله."),
+  });
   return (
     <div className="flex flex-wrap gap-2">
-      <Button asChild className="h-11 flex-1">
-        <a
-          href={`https://wa.me/966${order.phone.slice(1)}?text=${encodeURIComponent(message)}`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <MessageCircle aria-hidden className="size-5" />
-          إرسال عبر واتساب
-        </a>
-      </Button>
+      {ready ? (
+        <Button className="h-11 flex-1" disabled={send.isPending} onClick={() => send.mutate()}>
+          <MessageSquare aria-hidden className="size-5" />
+          {send.isPending ? "جارٍ الإرسال" : again ? "إعادة إرسال SMS" : "إرسال برسالة SMS"}
+        </Button>
+      ) : (
+        <Button asChild className="h-11 flex-1">
+          <a href={`sms:+966${order.phone.slice(1)}?&body=${encodeURIComponent(linkText(order))}`}>
+            <MessageSquare aria-hidden className="size-5" />
+            إرسال برسالة SMS
+          </a>
+        </Button>
+      )}
       <Button
         variant="outline"
         className="h-11 flex-1"
         onClick={() =>
-          void navigator.clipboard.writeText(url).then(
+          void navigator.clipboard.writeText(order.paymentUrl).then(
             () => toast.success("نُسخ الرابط."),
-            () => toast.error("لم يُنسخ الرابط. أرسله عبر واتساب."),
+            () => toast.error("لم يُنسخ الرابط. أرسله برسالة."),
           )
         }
       >
@@ -1040,10 +1151,15 @@ function Done({ order, next }: { order: Created; next: () => void }) {
       {paymentUrl && !sent && !late && (
         <>
           <p className="text-muted-foreground">
-            أرسل الرابط للعميل. يعمل {LINK_MINUTES} دقيقة، ويصل الطلب للفرع بعد الدفع. إن بدأت طلبًا
-            آخر، تجد الرابط في المعلّقة.
+            {order.sms === "sent"
+              ? `أُرسل الرابط برسالة إلى ${order.phone}.`
+              : order.sms === "failed"
+                ? "لم تُرسل الرسالة. أعد إرسالها أو انسخ الرابط."
+                : "أرسل الرابط للعميل."}{" "}
+            يعمل {LINK_MINUTES} دقيقة، ويصل الطلب للفرع بعد الدفع. إن بدأت طلبًا آخر، تجد الرابط في
+            المعلّقة.
           </p>
-          <SendLink order={{ ...order, paymentUrl }} />
+          <SendLink order={{ ...order, paymentUrl }} again={order.sms === "sent"} />
         </>
       )}
       <Button variant={sent ? "default" : "ghost"} className="h-11" onClick={next}>

@@ -11,12 +11,15 @@ import {
   refundInFull,
   settledPayment,
 } from "./moyasar.server";
-import { isPushReady, sendPush } from "./onesignal.server";
+import { isPushReady, isSmsReady, sendPush, sendSms } from "./onesignal.server";
 import { isSignInReady, sessionPhone } from "./sign-in.server";
 import {
   AT_PICKUP,
+  HELD,
+  LINK_MINUTES,
   OrderError,
   allowedFrom,
+  linkText,
   orderNotice,
   priceCart,
   splitCalories,
@@ -88,6 +91,25 @@ export async function loadMenu() {
   };
 }
 
+/** What an order stores, priced from the menu as it is now. */
+function orderColumns(input: OrderInput, menu: Awaited<ReturnType<typeof loadMenu>>) {
+  const delivery = input.fulfilment === "delivery";
+  const { lines, subtotal } = priceCart(input.items, menu.items);
+  const fee = delivery ? menu.settings.delivery_fee : 0;
+  return {
+    request_id: input.requestId,
+    customer_name: input.name,
+    customer_phone: input.phone,
+    fulfilment: input.fulfilment,
+    delivery_address: delivery ? input.address : null,
+    note: input.note || null,
+    items: lines,
+    subtotal,
+    delivery_fee: fee,
+    total: subtotal + fee,
+  };
+}
+
 /** `pay` is set when the call center places the order. */
 export async function placeOrder(input: OrderInput, origin: string, pay?: "link" | "pickup") {
   const existing = await db
@@ -113,26 +135,18 @@ export async function placeOrder(input: OrderInput, origin: string, pay?: "link"
       .select("id")
       .eq("customer_phone", input.phone)
       .eq("payment_status", "pending")
+      // Held orders asked nobody to pay.
+      .is("payment_id", null)
       .gte("created_at", since);
     if ((must(recent) as unknown[]).length >= 5) throw new OrderError("too_many_attempts", 429);
 
-    const { lines, subtotal } = priceCart(input.items, menu.items);
-    const fee = delivery ? menu.settings.delivery_fee : 0;
+    const columns = orderColumns(input, menu);
     // Moyasar's smallest payment is 1 SAR.
-    if (subtotal + fee < 100) throw new OrderError("amount_too_small");
+    if (columns.total < 100) throw new OrderError("amount_too_small");
     const inserted = await db
       .from("orders")
       .insert({
-        request_id: input.requestId,
-        customer_name: input.name,
-        customer_phone: input.phone,
-        fulfilment: input.fulfilment,
-        delivery_address: delivery ? input.address : null,
-        note: input.note || null,
-        items: lines,
-        subtotal,
-        delivery_fee: fee,
-        total: subtotal + fee,
+        ...columns,
         ...(pay === "pickup" && {
           payment_status: "paid",
           payment_id: AT_PICKUP,
@@ -167,6 +181,67 @@ export async function placeOrder(input: OrderInput, origin: string, pay?: "link"
     order.invoice_url = url.href;
   }
   return { token: order.access_token, orderNo: order.order_no, paymentUrl: order.invoice_url };
+}
+
+/** Keeps an unfinished phone order where every agent can continue it. */
+export async function holdOrder(input: OrderInput, pay: "link" | "pickup") {
+  const held = await db
+    .from("orders")
+    .upsert(
+      { ...orderColumns(input, await loadMenu()), payment_id: HELD[pay] },
+      { onConflict: "request_id", ignoreDuplicates: true },
+    );
+  if (held.error) throw new Error(held.error.message);
+}
+
+/** Hands a held order to one agent and removes it from the list, so two agents cannot both send it. */
+export async function takeHeldOrder(id: string) {
+  const taken = await db
+    .from("orders")
+    .delete()
+    .eq("id", id)
+    .eq("payment_status", "pending")
+    .in("payment_id", Object.values(HELD))
+    .select("*")
+    .maybeSingle();
+  if (taken.error) throw new Error(taken.error.message);
+  const order = taken.data as OrderRow | null;
+  return (
+    order && {
+      name: order.customer_name,
+      phone: order.customer_phone,
+      fulfilment: order.fulfilment,
+      address: order.delivery_address ?? "",
+      note: order.note ?? "",
+      items: order.items,
+      pay: order.payment_id === HELD.pickup ? ("pickup" as const) : ("link" as const),
+    }
+  );
+}
+
+/** Texts the payment link to the number on the order. "off" until an SMS sender is set up. */
+export async function textLink(orderNo: number): Promise<"sent" | "failed" | "off"> {
+  if (!isSmsReady()) return "off";
+  const order = must(
+    await db
+      .from("orders")
+      .select("*")
+      .eq("order_no", orderNo)
+      .eq("payment_status", "pending")
+      .not("invoice_url", "is", null)
+      .gte("created_at", new Date(Date.now() - LINK_MINUTES * 60_000).toISOString())
+      .maybeSingle(),
+  ) as OrderRow;
+  try {
+    await sendSms(
+      order.customer_phone,
+      linkText({ orderNo, total: order.total, paymentUrl: order.invoice_url! }),
+    );
+    return "sent";
+  } catch (error) {
+    console.error("payment link SMS failed", orderNo, error);
+    return "failed";
+  }
 }
 
 /** Asks Moyasar whether this order was paid. What the phone or a callback claims is never trusted. */

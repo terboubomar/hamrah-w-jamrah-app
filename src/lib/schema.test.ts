@@ -34,9 +34,25 @@ beforeAll(async () => {
 }, 30_000);
 
 describe("database/schema.sql", () => {
+  it("keeps a held order out of the branch's way", async () => {
+    await as(
+      "service_role",
+      null,
+      insert()
+        .replace("total)", "total, payment_id)")
+        .replace("1500, 1500)", "1500, 1500, 'held_link')"),
+    );
+    const held = "payment_status = 'pending' and payment_id = 'held_link'";
+    expect(
+      await as("authenticated", staff, `select id from public.orders where ${held}`),
+    ).toHaveLength(1);
+    expect(
+      await as("service_role", null, `delete from public.orders where ${held} returning id`),
+    ).toHaveLength(1);
+  });
   it("lets the server create an order", async () => {
     const [row] = await as<{ order_no: number }>("service_role", null, insert());
-    expect(Number(row?.order_no)).toBe(1001);
+    expect(Number(row?.order_no)).toBe(1002);
   });
   it("shows orders to staff only", async () => {
     const q = "select id from public.orders";

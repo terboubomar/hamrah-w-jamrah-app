@@ -1,6 +1,7 @@
 // Sends SMS codes and app notifications through OneSignal. This is the only server file that knows the provider.
 // ONESIGNAL_APP_ID and ONESIGNAL_API_KEY live in Lovable's Secrets and turn on app notifications.
-// Adding ONESIGNAL_SMS_FROM, the approved sender name, also turns on sign-in by SMS.
+// Adding ONESIGNAL_SMS_FROM, the approved sender name, also turns on sign-in by SMS
+// and lets the server text payment links to phone-order customers.
 
 export const isPushReady = () =>
   Boolean(process.env["ONESIGNAL_APP_ID"] && process.env["ONESIGNAL_API_KEY"]);

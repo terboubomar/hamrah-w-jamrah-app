@@ -84,15 +84,56 @@ export const createOrderFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(callOrderInput)
   .handler(async ({ data: { pay, ...order }, context }) => {
-    const { placeOrder } = await import("./orders.server");
+    const { placeOrder, textLink } = await import("./orders.server");
     const { assertRole } = await import("./admin.server");
     await assertRole(context.userId, "admin", "agent");
     const { getRequest } = await import("@tanstack/react-start/server");
     try {
       const { orderNo, paymentUrl } = await placeOrder(order, publicOrigin(getRequest().url), pay);
-      return { ok: true as const, orderNo, paymentUrl };
+      return {
+        ok: true as const,
+        orderNo,
+        paymentUrl,
+        sms: paymentUrl ? await textLink(orderNo) : ("off" as const),
+      };
     } catch (error) {
       if (error instanceof OrderError) return { ok: false as const, reason: error.code };
       throw error;
     }
+  });
+
+export const textLinkFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ orderNo: z.number().int() }))
+  .handler(async ({ data, context }) => {
+    const { textLink } = await import("./orders.server");
+    const { assertRole } = await import("./admin.server");
+    await assertRole(context.userId, "admin", "agent");
+    return textLink(data.orderNo);
+  });
+
+export const holdOrderFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(callOrderInput)
+  .handler(async ({ data: { pay, ...order }, context }) => {
+    const { holdOrder } = await import("./orders.server");
+    const { assertRole } = await import("./admin.server");
+    await assertRole(context.userId, "admin", "agent");
+    try {
+      await holdOrder(order, pay);
+      return { ok: true as const };
+    } catch (error) {
+      if (error instanceof OrderError) return { ok: false as const, reason: error.code };
+      throw error;
+    }
+  });
+
+export const takeHeldOrderFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ id: z.uuid() }))
+  .handler(async ({ data, context }) => {
+    const { takeHeldOrder } = await import("./orders.server");
+    const { assertRole } = await import("./admin.server");
+    await assertRole(context.userId, "admin", "agent");
+    return takeHeldOrder(data.id);
   });
