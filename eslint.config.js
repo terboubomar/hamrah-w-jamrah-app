@@ -6,7 +6,19 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", ".output", ".vinxi", ".oj-cache"] },
+  {
+    ignores: [
+      "dist",
+      ".output",
+      ".vinxi",
+      ".oj-cache",
+      // Has its own linter.
+      "expo",
+      // Written by tools, not by us.
+      "src/integrations/supabase",
+      "src/routeTree.gen.ts",
+    ],
+  },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],

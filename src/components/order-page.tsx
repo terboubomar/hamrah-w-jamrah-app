@@ -1,22 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowRight, Banknote, Car, Check, Phone, Printer } from "lucide-react";
+import { ArrowRight, Banknote, Car, Check, Phone, Printer, SearchX } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
-import { Status } from "@/components/admin";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ConfirmationDialog, EmptyState, Status, StatusBadge, SURFACE } from "@/components/panel";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { saveFailed } from "@/hooks/use-panel";
 import { supabase } from "@/integrations/supabase/client";
 import { payName, riyadh, splitCar, stateName, typeName, type Sale } from "@/lib/admin";
 import { moveOrderFn } from "@/lib/cashier.functions";
@@ -55,13 +47,22 @@ function useMove(order: Movable) {
       else if (result.refunded) toast.success(`رُفض الطلب ${order.order_no} وأُعيد المبلغ.`);
       else toast.error(`رُفض الطلب ${order.order_no}، لكن الاسترداد لم يكتمل.`);
     },
-    onError: () => toast.error("لم يُحفظ التغيير. ربما حدّثه جهاز آخر."),
+    onError: () => saveFailed("لم يُحفظ التغيير. ربما حدّثه جهاز آخر."),
     onSettled: () => client.invalidateQueries({ queryKey: ["orders"] }),
   });
 }
 
 /** The one button that moves the order to its next state. */
-export function NextStep({ order, className }: { order: Movable; className?: string }) {
+export function NextStep({
+  order,
+  inList = false,
+  className,
+}: {
+  order: Movable;
+  /** In the list only a new order gets the strong button. */
+  inList?: boolean;
+  className?: string;
+}) {
   const run = useMove(order);
   const step =
     order.status === "new"
@@ -82,8 +83,10 @@ export function NextStep({ order, className }: { order: Movable; className?: str
   if (!step) return null;
   return (
     <Button
-      className={`h-12 min-w-36 text-base print:hidden ${className ?? ""}`}
-      disabled={run.isPending}
+      size="lg"
+      variant={inList && order.status !== "new" ? "outline" : "default"}
+      className={`min-w-36 print:hidden ${className ?? ""}`}
+      loading={run.isPending}
       onClick={() => run.mutate({ to: step.to, id: order.id })}
     >
       {step.name}
@@ -91,7 +94,19 @@ export function NextStep({ order, className }: { order: Movable; className?: str
   );
 }
 
-export function OrderPage({ id, viewOnly }: { id: string; viewOnly: boolean }) {
+export function OrderPage({
+  id,
+  viewOnly,
+  back,
+  fromHere,
+}: {
+  id: string;
+  viewOnly: boolean;
+  /** The page this order was opened from. */
+  back: string;
+  /** Going back in the history then also brings back the place in the list. */
+  fromHere: boolean;
+}) {
   const heading = useRef<HTMLHeadingElement>(null);
   const { data, error, refetch } = useQuery({
     queryKey: ["orders", "one", id],
@@ -118,8 +133,17 @@ export function OrderPage({ id, viewOnly }: { id: string; viewOnly: boolean }) {
     <div className="mx-auto max-w-5xl space-y-4">
       <div className="flex items-center gap-x-2 sm:gap-x-3">
         <Button asChild variant="ghost" size="icon" className="size-11 print:hidden">
-          <a href="#" aria-label="رجوع" title="رجوع">
-            <ArrowRight aria-hidden className="size-5" />
+          <a
+            href={`#${back}`}
+            aria-label="رجوع"
+            title="رجوع"
+            onClick={(event) => {
+              if (!fromHere) return;
+              event.preventDefault();
+              window.history.back();
+            }}
+          >
+            <ArrowRight aria-hidden className="!size-6" />
           </a>
         </Button>
         {data && (
@@ -132,17 +156,7 @@ export function OrderPage({ id, viewOnly }: { id: string; viewOnly: boolean }) {
               >
                 طلب رقم {data.order_no}
               </h2>
-              <span
-                className={`rounded-md px-2 py-0.5 font-semibold ${
-                  data.status === "new"
-                    ? "bg-primary text-primary-foreground"
-                    : data.status === "ready"
-                      ? "bg-foreground text-background"
-                      : `bg-card ${data.status === "rejected" ? "text-destructive" : ""}`
-                }`}
-              >
-                {stateName(data)}
-              </span>
+              <StatusBadge status={data.status}>{stateName(data)}</StatusBadge>
             </div>
             <Button
               variant="outline"
@@ -156,7 +170,7 @@ export function OrderPage({ id, viewOnly }: { id: string; viewOnly: boolean }) {
         )}
       </div>
       {data === null ? (
-        <p className="rounded-xl bg-card p-10 text-center">هذا الطلب غير موجود.</p>
+        <EmptyState icon={SearchX} title="هذا الطلب غير موجود." />
       ) : data ? (
         <Details order={data} viewOnly={viewOnly} />
       ) : (
@@ -167,7 +181,7 @@ export function OrderPage({ id, viewOnly }: { id: string; viewOnly: boolean }) {
 }
 
 const Card = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section aria-label={title} className="break-inside-avoid rounded-xl bg-card p-4">
+  <section aria-label={title} className={`break-inside-avoid p-5 ${SURFACE}`}>
     <h3 className="mb-3 text-lg font-bold">{title}</h3>
     {children}
   </section>
@@ -218,8 +232,8 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
 
   return (
     <>
-      <section aria-label="ملخص الطلب" className="space-y-4 rounded-xl bg-card p-4">
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+      <section aria-label="ملخص الطلب" className={`space-y-4 p-5 ${SURFACE}`}>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @2xl:grid-cols-4">
           {facts.map(([name, value]) => (
             <div key={name}>
               <dt className="text-muted-foreground">{name}</dt>
@@ -228,7 +242,7 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
           ))}
         </dl>
         {toCar && (
-          <p className="flex items-center gap-2 rounded-lg bg-primary p-3 text-lg font-bold text-primary-foreground">
+          <p className="flex items-center gap-2 rounded-lg bg-brand-subtle p-3 text-lg font-bold text-brand">
             <Car aria-hidden className="size-6 shrink-0" />
             {toCar}
           </p>
@@ -239,7 +253,7 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
           </p>
         )}
         {owed && (
-          <p className="flex items-center gap-2 rounded-lg bg-foreground p-3 text-lg font-bold tabular-nums text-background">
+          <p className="flex items-center gap-2 rounded-lg bg-destructive-subtle p-3 text-lg font-bold tabular-nums text-money-owed">
             <Banknote aria-hidden className="size-6 shrink-0" />
             لم يُدفع. حصّل {formatSar(order.total)} ر.س عند الاستلام
           </p>
@@ -247,7 +261,7 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
         {!viewOnly && order.payment_status === "paid" && <Actions order={order} />}
       </section>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[1fr_20rem]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <Card title="الأصناف">
           {preparing && (
             <p role="status" className="-mt-2 mb-3 text-muted-foreground print:hidden">
@@ -273,9 +287,7 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
                     className="mt-1 size-6 shrink-0 after:absolute after:inset-0 print:hidden"
                   />
                 )}
-                <span className="text-lg font-bold tabular-nums text-primary">
-                  {line.quantity}×
-                </span>
+                <span className="text-lg font-bold tabular-nums text-brand">{line.quantity}×</span>
                 <div className="min-w-0 flex-1">
                   <p className="text-lg font-semibold">{line.name}</p>
                   {line.choices.length > 0 && (
@@ -311,14 +323,14 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
                 </div>
               </>
             )}
-            <div className="flex justify-between gap-4 text-xl font-bold">
+            <div className="flex justify-between gap-4 text-2xl font-bold">
               <dt>الإجمالي</dt>
               <dd>{formatSar(order.total)} ر.س</dd>
             </div>
           </dl>
         </Card>
 
-        <div className="grid gap-4">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
           <Card title="العميل">
             <p className="font-semibold">{order.customer_name}</p>
             <a
@@ -340,7 +352,7 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
                     <span
                       aria-hidden
                       className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full ${
-                        time ? "bg-foreground text-background" : "border-2"
+                        time ? "bg-foreground text-background" : "border-2 border-input"
                       }`}
                     >
                       {time && <Check className="size-3.5" />}
@@ -389,37 +401,29 @@ function Actions({ order }: { order: FullOrder }) {
           {ready ? "إلغاء الطلب" : "رفض الطلب"}
         </Button>
       )}
-      <AlertDialog open={rejecting} onOpenChange={setRejecting}>
-        <AlertDialogContent dir="rtl">
-          <AlertDialogHeader className="sm:text-start">
-            <AlertDialogTitle>
-              {ready ? "إلغاء" : "رفض"} الطلب {order.order_no}؟
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {owed ? "لم يدفع العميل شيئًا." : `سيُعاد ${formatSar(order.total)} ر.س للعميل.`} لا
-              يمكن التراجع. اختر السبب:
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <div className="grid gap-2">
-            {(ready ? noShowReasons : rejectReasons).map((reason) => (
-              <Button
-                key={reason}
-                variant="outline"
-                className="h-12"
-                onClick={() => {
-                  setRejecting(false);
-                  run.mutate({ to: "rejected", id: order.id, reason });
-                }}
-              >
-                {reason}
-              </Button>
-            ))}
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="h-11">إبقاء الطلب</AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmationDialog
+        open={rejecting}
+        setOpen={setRejecting}
+        title={`${ready ? "إلغاء" : "رفض"} الطلب ${order.order_no}؟`}
+        description={`${owed ? "لم يدفع العميل شيئًا." : `سيُعاد ${formatSar(order.total)} ر.س للعميل.`} لا يمكن التراجع. اختر السبب:`}
+        cancel="إبقاء الطلب"
+      >
+        <div className="grid gap-2">
+          {(ready ? noShowReasons : rejectReasons).map((reason) => (
+            <Button
+              key={reason}
+              variant="outline"
+              size="lg"
+              onClick={() => {
+                setRejecting(false);
+                run.mutate({ to: "rejected", id: order.id, reason });
+              }}
+            >
+              {reason}
+            </Button>
+          ))}
+        </div>
+      </ConfirmationDialog>
     </div>
   );
 }
@@ -431,7 +435,12 @@ function Address({ text }: { text: string }) {
     <p>
       {words}{" "}
       {pin && (
-        <a href={pin} target="_blank" rel="noreferrer" className="font-bold text-primary underline">
+        <a
+          href={pin}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-11 items-center font-bold text-brand underline"
+        >
           الموقع على الخريطة
         </a>
       )}

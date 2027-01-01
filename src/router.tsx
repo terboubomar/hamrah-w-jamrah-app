@@ -4,7 +4,10 @@ import { routeTree } from "./routeTree.gen";
 
 export const getRouter = () => {
   // One client per request: a module-level QueryClient leaks cached data between SSR requests.
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({
+    // Without a connection a change fails at once and says so. The default waits in silence.
+    defaultOptions: { mutations: { networkMode: "always" } },
+  });
 
   const router = createRouter({
     routeTree,

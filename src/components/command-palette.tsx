@@ -17,7 +17,7 @@ import { latinDigits } from "@/lib/orders";
 type Page = { value: string; name: string; icon: LucideIcon };
 
 /** Opens an order or a page from anywhere. Ctrl+K or ⌘K on a keyboard. */
-export function QuickSearch({
+export function CommandPalette({
   pages,
   orders,
   goTo,
@@ -57,22 +57,22 @@ export function QuickSearch({
         aria-label="بحث سريع"
         title="بحث سريع"
         aria-keyshortcuts="Control+K Meta+K"
-        className="size-11 p-0 text-muted-foreground md:w-64 md:justify-start md:bg-muted md:px-3"
+        className="size-11 p-0 text-muted-foreground @6xl:w-60 @6xl:justify-start @6xl:bg-muted @6xl:px-3"
         onClick={() => {
           setTyped("");
           setOpen(true);
         }}
       >
-        <Search aria-hidden className="size-5" />
-        <span className="hidden md:inline">ابحث عن طلب أو صفحة</span>
-        <kbd dir="ltr" className="ms-auto hidden font-sans text-xs lg:inline">
+        <Search aria-hidden className="!size-5" />
+        <span className="hidden font-normal @6xl:inline">ابحث عن طلب أو صفحة</span>
+        <kbd dir="ltr" className="ms-auto hidden font-sans text-xs @6xl:inline">
           Ctrl K
         </kbd>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           dir="rtl"
-          className="top-4 translate-y-0 overflow-hidden bg-card p-0 sm:top-24 [&>button]:left-4 [&>button]:right-auto"
+          className="top-4 translate-y-0 overflow-hidden bg-popover p-0 sm:top-24"
         >
           <DialogTitle className="sr-only">بحث سريع</DialogTitle>
           <DialogDescription className="sr-only">
@@ -84,7 +84,7 @@ export function QuickSearch({
               value={typed}
               onValueChange={(text) => setTyped(latinDigits(text))}
               placeholder="رقم الطلب أو العميل أو الصفحة"
-              className="h-12 pe-10 text-base"
+              className="h-14 pe-10 text-base"
             />
             <CommandList className="max-h-[60vh]">
               {!inLog && <CommandEmpty>لا توجد نتيجة. جرّب رقم الطلب.</CommandEmpty>}

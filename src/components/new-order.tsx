@@ -1,5 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import * as RadioGroup from "@radix-ui/react-radio-group";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -12,7 +11,7 @@ import {
   Pause,
   Plus,
   RotateCcw,
-  Search,
+  SearchX,
   ShoppingBag,
   Trash2,
   Utensils,
@@ -20,18 +19,21 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
-import { Status } from "@/components/admin";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  Chips,
+  DetailPanel,
+  EmptyState,
+  SearchInput,
+  SectionHeader,
+  Segments,
+  Status,
+  SURFACE,
+} from "@/components/panel";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { saveFailed, useUnsavedWarning } from "@/hooks/use-panel";
 import { supabase } from "@/integrations/supabase/client";
 import { riyadh } from "@/lib/admin";
 import {
@@ -180,12 +182,13 @@ export function NewOrder({ back }: { back: () => void }) {
     },
     refetchInterval: 15_000,
   });
+  useUnsavedWarning(!created && !isBlank(draft));
   const waiting = (held.data?.length ?? 0) + (unpaid.data?.length ?? 0);
 
   const client = useQueryClient();
   const loadMenu = useServerFn(callMenuFn);
   const take = useServerFn(takeHeldOrderFn);
-  // shortcut: a taken order lives in this page until it is sent or held again, so closing the page loses it.
+  // shortcut: a taken order lives in this page until it is sent or held again. Closing the page asks first.
   const resume = useMutation({
     mutationFn: async (id: string) => {
       // The menu first: once taken, the order is no longer in the list.
@@ -205,7 +208,7 @@ export function NewOrder({ back }: { back: () => void }) {
       setCreated(null);
       setView("new");
     },
-    onError: () => toast.error("لم يُفتح الطلب. حاول مرة أخرى."),
+    onError: () => saveFailed("لم يُفتح الطلب. حاول مرة أخرى."),
     onSettled: () => client.invalidateQueries({ queryKey: ["orders", "held"] }),
   });
   const open = (id: string) => {
@@ -217,13 +220,13 @@ export function NewOrder({ back }: { back: () => void }) {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="ghost" className="h-11 px-2" onClick={back}>
-          <ArrowRight aria-hidden className="size-5" />
+        <Button variant="ghost" className="px-2" onClick={back}>
+          <ArrowRight aria-hidden className="!size-5" />
           العودة للطلبات
         </Button>
         <Segments
           label="العرض"
-          className="ms-auto w-full sm:w-80"
+          className="ms-auto w-full @xl:w-80"
           value={view}
           pick={setView}
           options={[
@@ -258,7 +261,6 @@ export function NewOrder({ back }: { back: () => void }) {
                 </div>
                 <span className="font-semibold tabular-nums">{formatSar(d.total)} ر.س</span>
                 <Button
-                  className="h-11"
                   aria-label={`متابعة طلب ${d.customer_name}`}
                   disabled={resume.isPending}
                   onClick={() => open(d.id)}
@@ -322,11 +324,11 @@ function Group({ title, empty, children }: { title: string; empty: string; child
   const filled = Array.isArray(children) && children.length > 0;
   return (
     <section aria-label={title}>
-      <h2 className="mb-2 text-lg font-bold">{title}</h2>
+      <SectionHeader title={title} />
       {filled ? (
-        <ul className="divide-y rounded-xl bg-card">{children}</ul>
+        <ul className={`divide-y ${SURFACE}`}>{children}</ul>
       ) : (
-        <p className="rounded-xl bg-card p-6 text-center text-muted-foreground">{empty}</p>
+        <EmptyState icon={Clock} title={empty} />
       )}
     </section>
   );
@@ -461,16 +463,23 @@ function OrderForm({
   }
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+    <div className="grid items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="min-w-0 space-y-6">
         <Caller draft={draft} edit={edit} error={error} settings={settings} again={again} />
         <Products menu={menu.data} lines={lines} choose={(item) => setSheet({ item })} put={put} />
         {count > 0 && (
-          <Button asChild className="sticky bottom-24 h-12 w-full text-base shadow-lg lg:hidden">
-            <a href="#call-cart">
-              <ShoppingBag aria-hidden className="size-5" />
-              السلة ({count})<span className="ms-auto tabular-nums">{formatSar(total)} ر.س</span>
-            </a>
+          <Button
+            size="lg"
+            className="sticky bottom-24 w-full shadow-float md:bottom-5 @4xl:hidden"
+            // Not a link: the address holds the open page.
+            onClick={() => {
+              const cart = document.getElementById("call-cart");
+              cart?.scrollIntoView();
+              cart?.focus({ preventScroll: true });
+            }}
+          >
+            <ShoppingBag aria-hidden />
+            السلة ({count})<span className="ms-auto tabular-nums">{formatSar(total)} ر.س</span>
           </Button>
         )}
       </div>
@@ -479,10 +488,10 @@ function OrderForm({
         id="call-cart"
         tabIndex={-1}
         aria-label="السلة"
-        className="flex scroll-mt-4 flex-col rounded-xl bg-card outline-none lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)]"
+        className={`flex scroll-mt-4 flex-col outline-none @4xl:sticky @4xl:top-23 @4xl:max-h-[calc(100dvh-7rem)] ${SURFACE}`}
       >
         <div className="flex min-h-14 items-center justify-between ps-4 pe-2">
-          <h2 className="text-lg font-bold">السلة</h2>
+          <h2 className="text-xl font-bold">السلة</h2>
           {!isBlank(draft) && (
             <Button
               variant="ghost"
@@ -559,27 +568,26 @@ function OrderForm({
             )}
             <div className="flex items-baseline justify-between">
               <dt className="font-semibold">الإجمالي</dt>
-              <dd className="text-2xl font-bold">{formatSar(total)} ر.س</dd>
+              <dd className="text-3xl font-bold">{formatSar(total)} ر.س</dd>
             </div>
           </dl>
           {(error?.at === "send" || error?.at === "cart") && <Problem text={error.text} />}
           {!settings.is_open && <Problem text="الفرع أوقف استقبال الطلبات الآن." />}
           <div className="flex gap-2">
             <Button
-              className="h-12 flex-1 text-base"
+              size="lg"
+              className="flex-1"
               disabled={busy || !settings.is_open}
+              loading={save.isPending}
               onClick={() => send(save.mutate)}
             >
-              {save.isPending
-                ? "جارٍ الإنشاء"
-                : pay === "link"
-                  ? "إنشاء رابط الدفع"
-                  : "إرسال للفرع"}
+              {pay === "link" ? "إنشاء رابط الدفع" : "إرسال للفرع"}
             </Button>
             <Button
               variant="outline"
-              className="h-12"
+              size="lg"
               disabled={busy || isBlank(draft)}
+              loading={hold.isPending}
               onClick={() => send(hold.mutate)}
             >
               <Pause aria-hidden className="size-4" />
@@ -667,7 +675,7 @@ function Caller({
     error?.at === at && <Problem id={`call-${at}-error`} text={error.text} />;
 
   return (
-    <section aria-label="العميل" className="grid gap-4 rounded-xl bg-card p-4 sm:grid-cols-2">
+    <section aria-label="العميل" className={`grid gap-4 p-5 @xl:grid-cols-2 ${SURFACE}`}>
       <div className="space-y-2">
         <Label htmlFor="call-phone">جوال العميل</Label>
         <Input
@@ -687,7 +695,7 @@ function Caller({
               ...(known && draft.address === known.address && { address: "" }),
             })
           }
-          className="h-11 text-lg tabular-nums"
+          className="text-lg tabular-nums"
         />
         {problem("phone")}
       </div>
@@ -699,12 +707,11 @@ function Caller({
           maxLength={60}
           value={draft.name}
           onChange={(event) => edit({ name: event.target.value })}
-          className="h-11"
         />
         {problem("name")}
       </div>
       {known && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-muted px-4 py-3 sm:col-span-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-muted px-4 py-3 @xl:col-span-2">
           <div className="min-w-0 flex-1 basis-56">
             <p className="font-semibold">
               عميل سابق، عدد طلباته {known.count}، آخرها{" "}
@@ -714,7 +721,7 @@ function Caller({
               {known.items.map((l) => `${l.quantity}× ${l.name}`).join("، ")}
             </p>
           </div>
-          <Button variant="outline" className="h-11 bg-card" onClick={() => again(known.items)}>
+          <Button variant="outline" className="bg-card" onClick={() => again(known.items)}>
             <RotateCcw aria-hidden className="size-4" />
             كرر آخر طلب
           </Button>
@@ -738,11 +745,10 @@ function Caller({
           autoComplete="off"
           value={draft.note}
           onChange={(event) => edit({ note: event.target.value })}
-          className="h-11"
         />
       </div>
       {draft.fulfilment === "delivery" && (
-        <div className="space-y-2 sm:col-span-2">
+        <div className="space-y-2 @xl:col-span-2">
           <Label htmlFor="call-address">عنوان التوصيل</Label>
           <Textarea
             {...field("address")}
@@ -783,54 +789,28 @@ function Products({
     .filter((c) => c.items.length);
   return (
     <section aria-label="المنيو" className="space-y-4">
-      <div className="relative">
-        <Search
-          aria-hidden
-          className="pointer-events-none absolute start-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          type="search"
-          aria-label="ابحث عن صنف"
-          placeholder="ابحث عن صنف"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          className="h-11 bg-card ps-11"
-        />
-      </div>
-      <div
-        role="group"
-        aria-label="الفئات"
-        className="-mx-5 flex gap-2 overflow-x-auto px-5 py-1 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0"
-      >
-        {[{ id: "", name: "الكل" }, ...menu.categories].map((c) => {
-          const on = !wanted && category === c.id;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              aria-pressed={on}
-              onClick={() => {
-                setCategory(c.id);
-                setSearch("");
-              }}
-              className={`min-h-11 shrink-0 rounded-full px-4 font-semibold transition-colors ${
-                on ? "bg-foreground text-background" : "bg-card hover:bg-muted"
-              }`}
-            >
-              {c.name}
-            </button>
-          );
-        })}
-      </div>
-      {!groups.length && (
-        <p className="rounded-xl bg-card p-10 text-center text-muted-foreground">
-          لا يوجد صنف بهذا الاسم
-        </p>
-      )}
+      <SearchInput
+        label="ابحث عن صنف"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
+      <Chips
+        label="الفئات"
+        value={wanted ? null : category}
+        pick={(id) => {
+          setCategory(id);
+          setSearch("");
+        }}
+        options={[{ id: "", name: "الكل" }, ...menu.categories].map((c) => ({
+          value: c.id,
+          name: c.name,
+        }))}
+      />
+      {!groups.length && <EmptyState icon={SearchX} title="لا يوجد صنف بهذا الاسم" />}
       {groups.map((group) => (
         <div key={group.id}>
-          <h2 className="mb-2 text-lg font-bold">{group.name}</h2>
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <SectionHeader title={group.name} />
+          <ul className="grid grid-cols-2 gap-3 @2xl:grid-cols-3 @6xl:grid-cols-4">
             {group.items.map((item) => {
               const inCart = lines
                 .filter((l) => l.item.id === item.id)
@@ -845,7 +825,7 @@ function Products({
                         ? choose(item)
                         : put({ item, choiceIds: [], note: "", quantity: 1 })
                     }
-                    className="relative flex h-full w-full flex-col overflow-hidden rounded-xl bg-card text-start transition-transform duration-150 active:scale-[0.97] motion-reduce:transition-none"
+                    className={`relative flex h-full w-full cursor-pointer flex-col overflow-hidden text-start transition-transform active:scale-[0.97] ${SURFACE}`}
                   >
                     {item.image_url ? (
                       <img
@@ -881,51 +861,6 @@ function Products({
   );
 }
 
-/** One choice out of two, as a segmented control. */
-function Segments<T extends string>({
-  label,
-  showLabel = false,
-  value,
-  pick,
-  options,
-  className = "",
-}: {
-  label: string;
-  showLabel?: boolean;
-  value: T;
-  pick: (value: T) => void;
-  options: { value: T; name: string; off?: boolean }[];
-  className?: string;
-}) {
-  return (
-    <div className={`space-y-2 ${className}`}>
-      {showLabel && (
-        <p aria-hidden className="text-sm font-medium leading-none">
-          {label}
-        </p>
-      )}
-      <RadioGroup.Root
-        dir="rtl"
-        aria-label={label}
-        value={value}
-        onValueChange={(next) => pick(next as T)}
-        className="grid grid-cols-2 gap-1 rounded-lg bg-foreground/[0.07] p-1"
-      >
-        {options.map((option) => (
-          <RadioGroup.Item
-            key={option.value}
-            value={option.value}
-            disabled={option.off ?? false}
-            className="min-h-11 rounded-md px-2 font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:text-muted-foreground disabled:line-through data-[state=checked]:bg-card data-[state=checked]:shadow-sm"
-          >
-            {option.name}
-          </RadioGroup.Item>
-        ))}
-      </RadioGroup.Root>
-    </div>
-  );
-}
-
 function Stepper({
   name,
   value,
@@ -943,7 +878,7 @@ function Stepper({
       <Button
         variant="ghost"
         size="icon"
-        className="size-11"
+        type="button"
         aria-label={last && removes ? `حذف ${name}` : `إنقاص ${name}`}
         disabled={last && !removes}
         onClick={() => set(value - 1)}
@@ -958,7 +893,7 @@ function Stepper({
       <Button
         variant="ghost"
         size="icon"
-        className="size-11"
+        type="button"
         aria-label={`زيادة ${name}`}
         disabled={value >= 20}
         onClick={() => set(value + 1)}
@@ -991,72 +926,63 @@ function ItemSheet({
     o.choices.map((c) => `${o.id}:${c.id}`).filter((id) => picked.includes(id)),
   );
   return (
-    <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent
-        dir="rtl"
-        className="max-h-dvh gap-5 overflow-y-auto bg-card [&>button]:left-4 [&>button]:right-auto"
-      >
-        <DialogHeader className="pe-8 text-start sm:text-start">
-          <DialogTitle className="text-xl">{item.name}</DialogTitle>
-          <DialogDescription>
-            {item.description ?? `${formatSar(item.price)} ر.س`}
-          </DialogDescription>
-        </DialogHeader>
-        {item.options.map((option) => (
-          <fieldset key={option.id}>
-            <legend className="mb-2 font-semibold">{option.name}</legend>
-            <div className="grid grid-cols-2 gap-2">
-              {option.choices.map((choice) => {
-                const id = `${option.id}:${choice.id}`;
-                const on = picked.includes(id);
-                const full = option.max > 1 && of(option.id).length >= option.max;
-                const others =
-                  option.max > 1 ? picked : picked.filter((p) => !of(option.id).includes(p));
-                return (
-                  <button
-                    key={choice.id}
-                    type="button"
-                    aria-pressed={on}
-                    disabled={full && !on}
-                    onClick={() => setPicked(on ? picked.filter((p) => p !== id) : [...others, id])}
-                    className={`min-h-12 rounded-lg px-3 font-semibold transition-colors duration-150 disabled:text-muted-foreground ${
-                      on ? "bg-primary text-primary-foreground" : "bg-muted hover:bg-accent"
-                    }`}
-                  >
-                    {choice.name}
-                    {choice.price > 0 && ` (+${formatSar(choice.price)})`}
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
-        ))}
-        <div className="space-y-2">
-          <Label htmlFor="item-note">ملاحظة للمطبخ (اختياري)</Label>
-          <Input
-            id="item-note"
-            placeholder="مثل بدون بصل"
-            maxLength={140}
-            autoComplete="off"
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            className="h-11"
-          />
-        </div>
-        <div className="flex items-center gap-3">
+    <DetailPanel
+      title={item.name}
+      description={item.description ?? `${formatSar(item.price)} ر.س`}
+      close={close}
+      onSubmit={() => complete && save({ item, choiceIds, note: note.trim(), quantity })}
+      footer={() => (
+        <>
           <Stepper name="الكمية" value={quantity} set={setQuantity} />
-          <Button
-            className="h-12 flex-1 text-base"
-            disabled={!complete}
-            onClick={() => save({ item, choiceIds, note: note.trim(), quantity })}
-          >
+          <Button type="submit" size="lg" className="flex-1" disabled={!complete}>
             {!complete
               ? "اختر أولًا"
               : `${line ? "حفظ" : "إضافة"}، ${formatSar(priceOf({ item, choiceIds, quantity }).total)} ر.س`}
           </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+        </>
+      )}
+    >
+      {item.options.map((option) => (
+        <fieldset key={option.id}>
+          <legend className="mb-2 font-semibold">{option.name}</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {option.choices.map((choice) => {
+              const id = `${option.id}:${choice.id}`;
+              const on = picked.includes(id);
+              const full = option.max > 1 && of(option.id).length >= option.max;
+              const others =
+                option.max > 1 ? picked : picked.filter((p) => !of(option.id).includes(p));
+              return (
+                <button
+                  key={choice.id}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={full && !on}
+                  onClick={() => setPicked(on ? picked.filter((p) => p !== id) : [...others, id])}
+                  className={`min-h-12 rounded-lg px-3 font-semibold transition-colors duration-150 disabled:text-muted-foreground ${
+                    on ? "bg-primary text-primary-foreground" : "bg-muted hover:bg-accent"
+                  }`}
+                >
+                  {choice.name}
+                  {choice.price > 0 && ` (+${formatSar(choice.price)})`}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
+      <div className="space-y-2">
+        <Label htmlFor="item-note">ملاحظة للمطبخ (اختياري)</Label>
+        <Input
+          id="item-note"
+          placeholder="مثل بدون بصل"
+          maxLength={140}
+          autoComplete="off"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
+      </div>
+    </DetailPanel>
   );
 }
 
@@ -1072,17 +998,17 @@ function SendLink({ order, again }: { order: LinkOrder; again?: boolean }) {
       sms === "sent"
         ? toast.success(`أُرسل الرابط إلى ${order.phone}.`)
         : toast.error("لم تُرسل الرسالة. انسخ الرابط وأرسله."),
-    onError: () => toast.error("لم تُرسل الرسالة. انسخ الرابط وأرسله."),
+    onError: () => saveFailed("لم تُرسل الرسالة. انسخ الرابط وأرسله."),
   });
   return (
     <div className="flex flex-wrap gap-2">
       {ready ? (
-        <Button className="h-11 flex-1" disabled={send.isPending} onClick={() => send.mutate()}>
+        <Button className="flex-1" loading={send.isPending} onClick={() => send.mutate()}>
           <MessageSquare aria-hidden className="size-5" />
-          {send.isPending ? "جارٍ الإرسال" : again ? "إعادة إرسال SMS" : "إرسال برسالة SMS"}
+          {again ? "إعادة إرسال SMS" : "إرسال برسالة SMS"}
         </Button>
       ) : (
-        <Button asChild className="h-11 flex-1">
+        <Button asChild className="flex-1">
           <a href={`sms:+966${order.phone.slice(1)}?&body=${encodeURIComponent(linkText(order))}`}>
             <MessageSquare aria-hidden className="size-5" />
             إرسال برسالة SMS
@@ -1091,7 +1017,7 @@ function SendLink({ order, again }: { order: LinkOrder; again?: boolean }) {
       )}
       <Button
         variant="outline"
-        className="h-11 flex-1"
+        className="flex-1"
         onClick={() =>
           void navigator.clipboard.writeText(order.paymentUrl).then(
             () => toast.success("نُسخ الرابط."),
@@ -1130,11 +1056,11 @@ function Done({ order, next }: { order: Created; next: () => void }) {
   const late = payment.data?.late;
   const Icon = sent ? CircleCheck : Clock;
   return (
-    <section className="mx-auto max-w-md space-y-5 rounded-xl bg-card p-6 text-center">
+    <section className="mx-auto max-w-md space-y-5 rounded-xl bg-card p-6 text-center shadow-card">
       <Icon
         aria-hidden
         strokeWidth={1.5}
-        className={`mx-auto size-14 ${sent ? "text-primary" : "text-muted-foreground"}`}
+        className={`mx-auto size-14 ${sent ? "text-success" : "text-muted-foreground"}`}
       />
       <div>
         <h2 className="text-2xl font-bold tabular-nums">طلب رقم {order.orderNo}</h2>
@@ -1162,7 +1088,7 @@ function Done({ order, next }: { order: Created; next: () => void }) {
           <SendLink order={{ ...order, paymentUrl }} again={order.sms === "sent"} />
         </>
       )}
-      <Button variant={sent ? "default" : "ghost"} className="h-11" onClick={next}>
+      <Button variant={sent ? "default" : "ghost"} onClick={next}>
         <Plus aria-hidden className="size-5" />
         طلب جديد
       </Button>

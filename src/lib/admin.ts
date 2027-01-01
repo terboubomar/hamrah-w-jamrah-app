@@ -42,6 +42,11 @@ export function sellable(items: (MenuItem & { is_active: boolean })[]): MenuItem
 
 export const ROLES = ["admin", "cashier", "agent"] as const;
 export type Role = (typeof ROLES)[number];
+export const roleNames: Record<Role, string> = {
+  admin: "مدير",
+  cashier: "كاشير",
+  agent: "مركز الاتصال",
+};
 
 /** Staff without a written role are cashiers. A role this code does not know gets no access. */
 export function readRole(value: unknown): Role | null {

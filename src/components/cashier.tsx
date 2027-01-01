@@ -1,4 +1,4 @@
-import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import type { Session, SupabaseClient, User } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -7,8 +7,8 @@ import {
   Clock,
   History,
   LayoutDashboard,
-  LogOut,
   PhoneCall,
+  Plus,
   Settings as Gear,
   ShoppingBag,
   Store,
@@ -17,9 +17,18 @@ import {
   UserCog,
   Utensils,
   VolumeX,
+  WifiOff,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import {
+  Activity,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 
 import logo from "@/assets/logo.svg";
@@ -29,19 +38,33 @@ import {
   MenuTab,
   OrderLogTab,
   SettingsTab,
-  Status,
   type StoreSettings,
 } from "@/components/admin";
+import { CommandPalette } from "@/components/command-palette";
 import { EmployeesTab } from "@/components/employees";
 import { NewOrder } from "@/components/new-order";
 import { NextStep, OrderPage } from "@/components/order-page";
-import { QuickSearch } from "@/components/quick-search";
+import {
+  Chips,
+  ConfirmationDialog,
+  EmptyState,
+  Status,
+  StatusBadge,
+  SURFACE,
+} from "@/components/panel";
+import {
+  AdminShell,
+  ConnectionStatus,
+  EmployeeMenu,
+  NotificationCentre,
+  type Page,
+} from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { saveFailed, useAppearance, useOnline } from "@/hooks/use-panel";
 import { supabase } from "@/integrations/supabase/client";
 import { splitCar, type Role } from "@/lib/admin";
 import { enableSound, ring } from "@/lib/alarm";
@@ -77,32 +100,52 @@ type Order = {
   paid_at: string;
 };
 
-const states: { status: OrderStatus; name: string; color: string }[] = [
-  { status: "new", name: "جديد", color: "bg-primary text-primary-foreground" },
-  { status: "accepted", name: "قيد التحضير", color: "bg-muted" },
-  { status: "ready", name: "جاهز", color: "bg-foreground text-background" },
-];
+const states = [
+  { status: "new", name: "جديد" },
+  { status: "accepted", name: "قيد التحضير" },
+  { status: "ready", name: "جاهز" },
+] as const;
 
 // Admins see every page. The server checks the role again on each action.
-const pages: { value: string; name: string; icon: LucideIcon; roles: Role[] }[] = [
-  { value: "home", name: "الرئيسية", icon: LayoutDashboard, roles: [] },
-  { value: "orders", name: "الطلبات", icon: ShoppingBag, roles: ["cashier", "agent"] },
-  { value: "log", name: "السجل", icon: History, roles: ["agent"] },
-  { value: "menu", name: "المنتجات", icon: Utensils, roles: ["cashier", "agent"] },
-  { value: "customers", name: "العملاء", icon: Users, roles: [] },
-  { value: "employees", name: "الموظفون", icon: UserCog, roles: [] },
-  { value: "settings", name: "الإعدادات", icon: Gear, roles: [] },
+// The first four stay in the phone's bottom bar.
+const pages: (Page & { roles: Role[] })[] = [
+  { value: "home", name: "الرئيسية", icon: LayoutDashboard, group: "التشغيل", roles: [] },
+  {
+    value: "orders",
+    name: "الطلبات",
+    icon: ShoppingBag,
+    group: "التشغيل",
+    roles: ["cashier", "agent"],
+  },
+  {
+    value: "menu",
+    name: "المنتجات",
+    icon: Utensils,
+    group: "التشغيل",
+    roles: ["cashier", "agent"],
+  },
+  { value: "log", name: "السجل", icon: History, group: "التشغيل", roles: ["agent"] },
+  { value: "customers", name: "العملاء", icon: Users, group: "الإدارة", roles: [] },
+  { value: "employees", name: "الموظفون", icon: UserCog, group: "الإدارة", roles: [] },
+  { value: "settings", name: "الإعدادات", icon: Gear, group: "الإدارة", roles: [] },
 ];
 
-// The open order lives in the address, so the back button closes it and a reload keeps it.
+// The open page or order lives in the address, so the back button works and a reload keeps it.
+const places = new Map<string, number>();
 const onHash = (run: () => void) => {
-  window.addEventListener("hashchange", run);
-  return () => window.removeEventListener("hashchange", run);
+  const change = (event: HashChangeEvent) => {
+    // Read before React swaps the page: afterwards a shorter page has already moved it.
+    places.set(new URL(event.oldURL).hash.slice(1), window.scrollY);
+    run();
+  };
+  window.addEventListener("hashchange", change);
+  return () => window.removeEventListener("hashchange", change);
 };
-const openedOrder = () => /^#order=([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
+const address = () => window.location.hash.slice(1);
 
 export function Cashier() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  useAppearance();
   useEffect(() => {
     void supabase.auth.getSession().then(({ data }) => setSession(data.session));
     const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
@@ -114,7 +157,7 @@ export function Cashier() {
       {session === undefined ? (
         <Message title="جارٍ التحميل" />
       ) : session ? (
-        <StaffGate userId={session.user.id} />
+        <StaffGate user={session.user} />
       ) : (
         <SignIn />
       )}
@@ -125,7 +168,7 @@ export function Cashier() {
 
 function Message({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <main className="grid min-h-screen place-content-center gap-4 p-6 text-center">
+    <main className="grid min-h-dvh place-content-center gap-4 p-6 text-center">
       <h1 className="text-xl font-bold">{title}</h1>
       {children}
     </main>
@@ -149,25 +192,23 @@ function SignIn() {
     setBusy(false);
   }
   return (
-    <main className="grid min-h-screen place-items-center p-6">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-5 rounded-xl bg-card p-6">
+    <main className="grid min-h-dvh place-items-center p-6">
+      <form onSubmit={submit} className={`w-full max-w-sm space-y-5 p-6 ${SURFACE}`}>
         <div>
           <h1>
-            <img src={logo} alt="حمرة وجمرة" width={132} height={146} className="mb-4" />
+            <img
+              src={logo}
+              alt="حمرة وجمرة"
+              width={132}
+              height={146}
+              className="mb-4 rounded-xl bg-white p-2"
+            />
           </h1>
           <p className="text-muted-foreground">دخول الكاشير</p>
         </div>
         <div className="space-y-2">
           <Label htmlFor="email">البريد الإلكتروني</Label>
-          <Input
-            id="email"
-            name="email"
-            type="email"
-            dir="ltr"
-            autoComplete="username"
-            required
-            className="h-11"
-          />
+          <Input id="email" name="email" type="email" dir="ltr" autoComplete="username" required />
         </div>
         <div className="space-y-2">
           <Label htmlFor="password">كلمة المرور</Label>
@@ -178,7 +219,6 @@ function SignIn() {
             dir="ltr"
             autoComplete="current-password"
             required
-            className="h-11"
           />
         </div>
         {error && (
@@ -186,21 +226,26 @@ function SignIn() {
             {error}
           </p>
         )}
-        <Button type="submit" disabled={busy} className="h-12 w-full text-base">
-          {busy ? "جارٍ الدخول" : "دخول"}
+        <Button type="submit" size="lg" loading={busy} className="w-full">
+          دخول
         </Button>
       </form>
     </main>
   );
 }
 
-function StaffGate({ userId }: { userId: string }) {
+function StaffGate({ user }: { user: User }) {
   const check = useServerFn(checkStaff);
   const { data, error, refetch } = useQuery({
-    queryKey: ["staff", userId],
+    queryKey: ["staff", user.id],
     queryFn: () => check(),
   });
-  if (data?.role) return <Board role={data.role} />;
+  if (data?.role) {
+    const name: unknown = user.app_metadata["name"];
+    return (
+      <Board role={data.role} name={typeof name === "string" && name ? name : (user.email ?? "")} />
+    );
+  }
   if (error)
     return (
       <Message title="تعذّر الاتصال بالخادم">
@@ -215,22 +260,48 @@ function StaffGate({ userId }: { userId: string }) {
   );
 }
 
-function Board({ role }: { role: Role }) {
+function Board({ role, name }: { role: Role; name: string }) {
   const admin = role === "admin";
   // Call center agents follow the orders. Only the branch answers them.
   const branch = role !== "agent";
   const shown = pages.filter((p) => admin || p.roles.includes(role));
-  const opened = useSyncExternalStore(onHash, openedOrder, () => null);
+  const hash = useSyncExternalStore(onHash, address, () => "");
+  const opened = /^order=([\w-]+)$/.exec(hash)?.[1] ?? null;
+  const home = admin ? "home" : "orders";
+  const [behind, setBehind] = useState(home);
+  // Behind an open order, and at an address nobody knows, the last page stays.
+  const page = hash ? (shown.find((p) => p.value === hash)?.value ?? behind) : home;
+  if (page !== behind) setBehind(page);
+  // An open order belongs to the orders, or to the log when it was opened there.
+  const marked = opened && page !== "log" ? "orders" : page;
+  const [visited, setVisited] = useState([page]);
+  if (!visited.includes(page)) setVisited([...visited, page]);
+
   const [ordering, setOrdering] = useState(false);
-  const [page, setPage] = useState(admin ? "home" : "orders");
+  const [adding, setAdding] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [logSearch, setLogSearch] = useState("");
   const client = useQueryClient();
-  const goTo = (next: string, search = "") => {
-    setLogSearch(search);
-    setPage(next);
-    if (opened) window.location.hash = "";
+  const goTo = (next: string) => {
+    window.location.hash = next;
     window.scrollTo(0, 0);
   };
+
+  // Back from an order, the keyboard and the list are where they were.
+  const last = useRef(opened);
+  // An order that was open from the start has no page of ours behind it in the history.
+  const start = useRef(opened);
+  useEffect(() => {
+    if (!opened && last.current) {
+      window.scrollTo(0, places.get(address()) ?? 0);
+      document
+        .querySelector<HTMLElement>(`main a[href="#order=${last.current}"]`)
+        ?.focus({ preventScroll: true });
+    }
+    if (!opened) start.current = null;
+    last.current = opened;
+  }, [opened]);
+
   const orders = useQuery({
     queryKey: ["orders"],
     queryFn: async () => {
@@ -263,13 +334,15 @@ function Board({ role }: { role: Role }) {
     refetchIntervalInBackground: true,
   });
 
+  const online = useOnline();
+  const [live, setLive] = useState(false);
   useEffect(() => {
     const channel = db
       .channel("orders")
       .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => {
         void client.invalidateQueries({ queryKey: ["orders"] });
       })
-      .subscribe();
+      .subscribe((status) => setLive(status === "SUBSCRIBED"));
     return () => void db.removeChannel(channel);
   }, [client]);
 
@@ -292,139 +365,165 @@ function Board({ role }: { role: Role }) {
     document.title = waiting ? `(${waiting}) طلب جديد` : "كاشير حمرة وجمرة";
   }, [waiting]);
 
+  const person = { name, role };
+  const signOut = () => setLeaving(true);
+  const settings = useSettings();
+  const isOpen = settings.data?.is_open;
+  const view = (value: string, content: ReactNode) =>
+    visited.includes(value) && (
+      // Hidden, not removed: the filters and a half-typed order are there on the way back.
+      <Activity key={value} mode={page === value && !opened ? "visible" : "hidden"}>
+        {content}
+      </Activity>
+    );
+
   return (
     // The bell, the refunds and the live updates stay on whichever page is open.
-    <Tabs
-      dir="rtl"
-      value={page}
-      onValueChange={(next) => goTo(next)}
-      className="min-h-screen lg:flex"
-    >
-      <aside className="print:hidden fixed inset-x-0 bottom-0 z-20 border-t bg-card pb-[env(safe-area-inset-bottom)] lg:sticky lg:top-0 lg:h-screen lg:w-60 lg:shrink-0 lg:border-e lg:border-t-0 lg:p-3">
-        <img
-          src={logo}
-          alt=""
-          width={72}
-          height={80}
-          className="mx-auto mb-5 mt-2 hidden lg:block"
-        />
-        <TabsList
-          aria-label="صفحات اللوحة"
-          className="flex h-auto w-full rounded-none bg-transparent p-1 lg:flex-col lg:gap-1 lg:p-0"
-        >
-          {shown.map(({ value, name, icon: Icon }) => (
-            <TabsTrigger
-              key={value}
-              value={value}
-              // Pressing the page you are on still closes the open order.
-              onClick={() => opened && (window.location.hash = "")}
-              className="relative min-h-14 min-w-0 flex-auto flex-col gap-1 px-0 text-xs font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none lg:min-h-11 lg:w-full lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-base"
-            >
-              <Icon aria-hidden className="size-5" />
-              {name}
-              {value === "orders" && waiting > 0 && (
-                <span className="absolute start-[calc(50%+6px)] top-0.5 min-w-5 rounded-full bg-foreground px-1.5 text-center text-xs font-bold leading-5 tabular-nums text-background lg:static lg:ms-auto">
-                  {waiting}
-                </span>
-              )}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </aside>
-      <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
-        <header className="print:hidden flex min-h-16 items-center gap-x-4 bg-card px-5 py-2">
-          <h1 className="min-w-0 truncate text-xl font-bold">
-            {page === "orders" && ordering
-              ? "طلب هاتفي"
-              : shown.find((p) => p.value === page)?.name}
-          </h1>
-          <div className="ms-auto flex items-center gap-1">
-            <OpenSwitch viewOnly={!branch} />
-            <QuickSearch
-              pages={shown}
-              orders={all.filter((o) => o.status !== "rejected")}
-              goTo={goTo}
-              {...(role === "cashier" ? {} : { searchLog: (number) => goTo("log", number) })}
+    <AdminShell
+      pages={shown}
+      page={marked}
+      waiting={waiting}
+      person={person}
+      isOpen={isOpen}
+      signOut={signOut}
+      title={
+        !opened && page === "orders" && ordering
+          ? "طلب هاتفي"
+          : (shown.find((p) => p.value === marked)?.name ?? "")
+      }
+      action={
+        opened ? null : page === "orders" && role !== "cashier" && !ordering ? (
+          <Button onClick={() => setOrdering(true)}>
+            <PhoneCall aria-hidden />
+            طلب هاتفي جديد
+          </Button>
+        ) : page === "employees" ? (
+          <Button onClick={() => setAdding(true)}>
+            <Plus aria-hidden />
+            إضافة موظف
+          </Button>
+        ) : null
+      }
+      controls={
+        <>
+          <OpenSwitch isOpen={isOpen} viewOnly={!branch} />
+          <ConnectionStatus link={!online ? "off" : live && !orders.error ? "live" : "slow"} />
+          <CommandPalette
+            pages={shown}
+            orders={all.filter((o) => o.status !== "rejected")}
+            goTo={goTo}
+            {...(role === "cashier"
+              ? {}
+              : {
+                  searchLog: (number) => {
+                    setLogSearch(number);
+                    goTo("log");
+                  },
+                })}
+          />
+          {branch && (
+            <NotificationCentre
+              sound={sound}
+              turnOn={() => void enableSound().then(setSound)}
+              notices={[
+                ...refunds.map((o) => ({
+                  id: o.id,
+                  text: `الطلب ${o.order_no}: لم يُعَد المبلغ`,
+                  detail: `${formatSar(o.total)} ر.س، ${o.customer_name}`,
+                  urgent: true,
+                })),
+                ...all
+                  .filter((o) => o.status === "new")
+                  .map((o) => ({
+                    id: o.id,
+                    text: `طلب جديد ${o.order_no}`,
+                    detail: `${formatSar(o.total)} ر.س، ${o.customer_name}`,
+                    urgent: false,
+                  })),
+              ]}
             />
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-11"
-              aria-label="تسجيل الخروج"
-              title="تسجيل الخروج"
-              onClick={() => void supabase.auth.signOut()}
-            >
-              <LogOut aria-hidden className="size-5 rtl:-scale-x-100" />
-            </Button>
-          </div>
-        </header>
-        {branch && !sound && (
-          <button
-            type="button"
-            onClick={() => void enableSound().then(setSound)}
-            className="print:hidden flex min-h-12 items-center justify-center gap-2 bg-primary px-4 py-2 font-bold text-primary-foreground"
-          >
-            <VolumeX aria-hidden className="size-5" />
-            الصوت متوقف. اضغط هنا لتشغيل تنبيه الطلبات
-          </button>
+          )}
+          <EmployeeMenu
+            person={person}
+            settings={shown.find((p) => p.value === "settings")}
+            signOut={signOut}
+          />
+        </>
+      }
+    >
+      {branch && !sound && (
+        <button
+          type="button"
+          onClick={() => void enableSound().then(setSound)}
+          className="print:hidden flex min-h-12 cursor-pointer items-center justify-center gap-2 bg-primary px-page py-2 font-bold text-primary-foreground"
+        >
+          <VolumeX aria-hidden className="size-5 shrink-0" />
+          الصوت متوقف. اضغط هنا لتشغيل تنبيه الطلبات
+        </button>
+      )}
+      {(!online || orders.error) && (
+        <p
+          role="alert"
+          className="flex items-center gap-3 bg-destructive-subtle px-page py-3 font-semibold text-destructive print:hidden"
+        >
+          <WifiOff aria-hidden className="size-5 shrink-0" />
+          {online
+            ? "تعذّر تحديث الطلبات. تحقق من الإنترنت، وسنحاول مجددًا تلقائيًا."
+            : "لا يوجد اتصال بالإنترنت. لن تصلك الطلبات الجديدة حتى يعود الاتصال."}
+        </p>
+      )}
+      {branch && refunds.map((o) => <RefundAlert key={o.id} order={o} />)}
+      <main id="main" tabIndex={-1} className="flex-1 p-page outline-none print:p-0">
+        {opened && (
+          <OrderPage
+            key={opened}
+            id={opened}
+            viewOnly={!branch}
+            back={marked}
+            fromHere={start.current !== opened}
+          />
         )}
-        {orders.error && (
-          <p
-            role="alert"
-            className="bg-destructive px-5 py-3 font-semibold text-destructive-foreground"
-          >
-            تعذّر تحديث الطلبات. تحقق من الإنترنت، وسنحاول مجددًا تلقائيًا.
-          </p>
+        {view(
+          "orders",
+          ordering ? (
+            <NewOrder back={() => setOrdering(false)} />
+          ) : (
+            <OrderList
+              orders={orders.data}
+              error={orders.error}
+              retry={() => void orders.refetch()}
+              now={orders.dataUpdatedAt}
+              viewOnly={!branch}
+            />
+          ),
         )}
-        {branch && refunds.map((o) => <RefundAlert key={o.id} order={o} />)}
-        <main className="flex-1 p-5">
-          {opened && <OrderPage key={opened} id={opened} viewOnly={!branch} />}
-          {/* Hidden, not removed: the filters and a half-typed order are there on the way back. */}
-          <div hidden={Boolean(opened)}>
-            {/* Stays in place behind the other pages, so a half-typed phone order is not lost. */}
-            <TabsContent value="orders" forceMount className="mt-0 data-[state=inactive]:hidden">
-              {ordering ? (
-                <NewOrder back={() => setOrdering(false)} />
-              ) : (
-                <>
-                  {role !== "cashier" && (
-                    <Button className="mb-4 h-11" onClick={() => setOrdering(true)}>
-                      <PhoneCall aria-hidden className="size-5" />
-                      طلب هاتفي جديد
-                    </Button>
-                  )}
-                  <OrderList orders={orders.data} now={orders.dataUpdatedAt} viewOnly={!branch} />
-                </>
-              )}
-            </TabsContent>
-            {(admin || !branch) && (
-              <TabsContent value="log" className="mt-0">
-                <OrderLogTab key={logSearch} role={role} search={logSearch} />
-              </TabsContent>
-            )}
-            <TabsContent value="menu" className="mt-0">
-              <MenuTab role={role} />
-            </TabsContent>
-            {admin && (
-              <>
-                <TabsContent value="home" className="mt-0">
-                  <DashboardTab />
-                </TabsContent>
-                <TabsContent value="customers" className="mt-0">
-                  <CustomersTab />
-                </TabsContent>
-                <TabsContent value="employees" className="mt-0">
-                  <EmployeesTab />
-                </TabsContent>
-                <TabsContent value="settings" className="mt-0">
-                  <Settings />
-                </TabsContent>
-              </>
-            )}
-          </div>
-        </main>
-      </div>
-    </Tabs>
+        {view("log", <OrderLogTab key={logSearch} role={role} search={logSearch} />)}
+        {view("menu", <MenuTab role={role} />)}
+        {view("home", <DashboardTab />)}
+        {view("customers", <CustomersTab />)}
+        {view("employees", <EmployeesTab adding={adding} setAdding={setAdding} />)}
+        {view(
+          "settings",
+          settings.data ? (
+            <SettingsTab settings={settings.data} />
+          ) : (
+            <Status error={settings.error} retry={() => void settings.refetch()} />
+          ),
+        )}
+      </main>
+      <ConfirmationDialog
+        open={leaving}
+        setOpen={setLeaving}
+        title="تسجيل الخروج؟"
+        description={
+          branch
+            ? "يتوقف تنبيه الطلبات الجديدة على هذا الجهاز."
+            : "الطلب الذي لم ترسله أو تعلّقه يُحذف."
+        }
+        confirm="تسجيل الخروج"
+        onConfirm={() => void supabase.auth.signOut()}
+      />
+    </AdminShell>
   );
 }
 
@@ -442,39 +541,45 @@ function useSettings() {
   });
 }
 
-function Settings() {
-  const { data, error, refetch } = useSettings();
-  if (data) return <SettingsTab settings={data} />;
-  return <Status error={error} retry={() => void refetch()} />;
-}
-
-function OpenSwitch({ viewOnly }: { viewOnly: boolean }) {
+function OpenSwitch({ isOpen, viewOnly }: { isOpen: boolean | undefined; viewOnly: boolean }) {
   const client = useQueryClient();
   const save = useServerFn(setStoreOpenFn);
-  const { data } = useSettings();
+  const [stopping, setStopping] = useState(false);
   const change = useMutation({
     mutationFn: (isOpen: boolean) => save({ data: { isOpen } }),
-    onError: () => toast.error("لم يُحفظ التغيير. حاول مرة أخرى."),
+    onError: () => saveFailed(),
     onSettled: () => client.invalidateQueries({ queryKey: ["settings"] }),
   });
-  const open = change.isPending ? change.variables : data?.is_open;
+  const open = change.isPending ? change.variables : isOpen;
   if (viewOnly)
     return open === undefined ? null : (
-      <p className="font-semibold">{open ? "الفرع يستقبل الطلبات" : "الفرع أوقف الطلبات"}</p>
+      <p className="me-auto font-semibold">
+        {open ? "الفرع يستقبل الطلبات" : "الفرع أوقف الطلبات"}
+      </p>
     );
   return (
-    <label className="flex min-h-11 items-center gap-3 font-semibold">
-      <Switch
-        dir="ltr"
-        checked={open ?? false}
-        disabled={open === undefined || change.isPending}
-        onCheckedChange={(next) => change.mutate(next)}
+    <>
+      <label className="me-auto flex min-h-11 cursor-pointer items-center gap-2 whitespace-nowrap font-semibold @4xl:me-2">
+        <Switch
+          dir="ltr"
+          checked={open ?? false}
+          disabled={open === undefined || change.isPending}
+          onCheckedChange={(next) => (next ? change.mutate(true) : setStopping(true))}
+        />
+        <span>
+          {open ? "نستقبل" : "أوقفنا"}
+          <span className="@max-md:sr-only"> الطلبات</span>
+        </span>
+      </label>
+      <ConfirmationDialog
+        open={stopping}
+        setOpen={setStopping}
+        title="إيقاف استقبال الطلبات؟"
+        description="لا يستطيع العملاء الطلب من التطبيق حتى تعيد التشغيل. الطلبات الحالية لا تتأثر."
+        confirm="إيقاف الاستقبال"
+        onConfirm={() => change.mutate(false)}
       />
-      <span>
-        {open ? "نستقبل" : "أوقفنا"}
-        <span className="max-sm:sr-only"> الطلبات</span>
-      </span>
-    </label>
+    </>
   );
 }
 
@@ -491,18 +596,13 @@ function RefundAlert({ order }: { order: Order }) {
   return (
     <div
       role="alert"
-      className="print:hidden flex flex-wrap items-center gap-3 bg-destructive px-5 py-3 text-destructive-foreground"
+      className="print:hidden flex flex-wrap items-center gap-3 border-b bg-destructive-subtle px-page py-3 text-destructive"
     >
       <p className="font-semibold">
         الطلب {order.order_no} مرفوض ولم يُعَد مبلغه ({formatSar(order.total)} ر.س) للعميل بعد.
       </p>
-      <Button
-        variant="secondary"
-        className="h-11"
-        disabled={run.isPending}
-        onClick={() => run.mutate()}
-      >
-        {run.isPending ? "جارٍ الاسترداد" : "إعادة محاولة الاسترداد"}
+      <Button variant="destructive" loading={run.isPending} onClick={() => run.mutate()}>
+        إعادة محاولة الاسترداد
       </Button>
     </div>
   );
@@ -511,10 +611,14 @@ function RefundAlert({ order }: { order: Order }) {
 /** Every open order in one list: new ones first, then the longest waiting. */
 function OrderList({
   orders,
+  error,
+  retry,
   now,
   viewOnly,
 }: {
   orders: Order[] | undefined;
+  error: unknown;
+  retry: () => void;
   now: number;
   viewOnly: boolean;
 }) {
@@ -522,50 +626,32 @@ function OrderList({
   const open = states.flatMap(({ status }) => orders?.filter((o) => o.status === status) ?? []);
   const list = open.filter((o) => only === "all" || o.status === only);
   return (
-    <section aria-label="الطلبات المفتوحة">
-      <div
-        role="group"
-        aria-label="حالة الطلب"
-        className="-mx-5 mb-4 flex gap-2 overflow-x-auto px-5 py-1 [scrollbar-width:none]"
-      >
-        {[{ status: "all" as const, name: "الكل" }, ...states].map(({ status, name }) => (
-          <button
-            key={status}
-            type="button"
-            aria-pressed={only === status}
-            onClick={() => setOnly(status)}
-            className={`min-h-11 shrink-0 rounded-full px-4 font-semibold transition-colors ${
-              only === status
-                ? "bg-foreground text-background"
-                : // A filter must not hide that an order is waiting for an answer.
-                  status === "new" && open.some((o) => o.status === "new")
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-card hover:bg-muted"
-            }`}
-          >
-            {name}{" "}
-            <span className="tabular-nums">
-              {status === "all" ? open.length : open.filter((o) => o.status === status).length}
-            </span>
-          </button>
-        ))}
-      </div>
+    <section aria-label="الطلبات المفتوحة" className="space-y-4">
+      <Chips
+        label="حالة الطلب"
+        value={only}
+        pick={setOnly}
+        options={[{ status: "all" as const, name: "الكل" }, ...states].map(({ status, name }) => {
+          const count =
+            status === "all" ? open.length : open.filter((o) => o.status === status).length;
+          // A filter must not hide that an order is waiting for an answer.
+          return { value: status, name, count, urgent: status === "new" && count > 0 };
+        })}
+      />
       {!orders ? (
-        <Status error={null} retry={() => {}} />
+        <Status error={error} retry={retry} />
       ) : list.length === 0 ? (
-        <div className="grid justify-items-center gap-1 rounded-xl bg-card p-10 text-center">
-          <ShoppingBag aria-hidden className="mb-2 size-8 text-muted-foreground" />
-          <p className="text-lg font-bold">
-            {only === "all" ? "لا توجد طلبات مفتوحة" : "لا توجد طلبات بهذه الحالة"}
-          </p>
-          <p className="text-muted-foreground">
-            {only === "all"
-              ? "يظهر الطلب الجديد هنا فور وصوله، دون تحديث الصفحة."
-              : "اضغط «الكل» لترى بقية الطلبات."}
-          </p>
-        </div>
+        only === "all" ? (
+          <EmptyState icon={ShoppingBag} title="لا توجد طلبات مفتوحة">
+            يظهر الطلب الجديد هنا فور وصوله، دون تحديث الصفحة.
+          </EmptyState>
+        ) : (
+          <EmptyState icon={ShoppingBag} title="لا توجد طلبات بهذه الحالة">
+            اضغط «الكل» لترى بقية الطلبات.
+          </EmptyState>
+        )
       ) : (
-        <ul className="divide-y rounded-xl bg-card">
+        <ul className={`divide-y ${SURFACE}`}>
           {list.map((order) => (
             <OrderRow key={order.id} order={order} now={now} viewOnly={viewOnly} />
           ))}
@@ -604,9 +690,7 @@ function OrderRow({ order, now, viewOnly }: { order: Order; now: number; viewOnl
       >
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="text-xl font-bold tabular-nums">{order.order_no}</span>
-          <span className={`rounded-md px-2 py-0.5 text-sm font-semibold ${state?.color}`}>
-            {state?.name}
-          </span>
+          <StatusBadge status={order.status}>{state?.name}</StatusBadge>
           <span className="font-semibold">{order.customer_name}</span>
           <span className="inline-flex items-center gap-1.5 text-muted-foreground">
             <DeliveryIcon aria-hidden className="size-4" />
@@ -615,7 +699,7 @@ function OrderRow({ order, now, viewOnly }: { order: Order; now: number; viewOnl
           <span
             className={`inline-flex items-center gap-1.5 tabular-nums ${
               long
-                ? "rounded-md bg-primary/10 px-2 py-0.5 font-bold text-destructive"
+                ? "rounded-full bg-destructive-subtle px-2.5 py-0.5 font-bold text-destructive"
                 : "text-muted-foreground"
             }`}
           >
@@ -637,7 +721,7 @@ function OrderRow({ order, now, viewOnly }: { order: Order; now: number; viewOnl
         </span>
         {note && <span className="block font-semibold">ملاحظة: {note}</span>}
         {toCar && (
-          <span className="flex items-center gap-2 font-bold text-primary">
+          <span className="flex items-center gap-2 font-bold text-brand">
             <Car aria-hidden className="size-5 shrink-0" />
             {toCar}
           </span>
@@ -646,7 +730,7 @@ function OrderRow({ order, now, viewOnly }: { order: Order; now: number; viewOnl
       <span className="tabular-nums">
         <span className="block text-lg font-bold">{formatSar(order.total)} ر.س</span>
         {isOwed(order) ? (
-          <span className="flex items-center gap-1.5 font-bold text-destructive">
+          <span className="flex items-center gap-1.5 font-bold text-money-owed">
             <Banknote aria-hidden className="size-4" />
             لم يُدفع
           </span>
@@ -654,7 +738,7 @@ function OrderRow({ order, now, viewOnly }: { order: Order; now: number; viewOnl
           <span className="text-muted-foreground">مدفوع</span>
         )}
       </span>
-      {!viewOnly && <NextStep order={order} className="relative ms-auto" />}
+      {!viewOnly && <NextStep order={order} inList className="relative ms-auto" />}
     </li>
   );
 }

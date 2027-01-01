@@ -9,26 +9,31 @@ import {
   Pencil,
   Phone,
   Receipt,
-  Search,
+  SearchX,
   ShoppingBag,
   Store,
-  TrendingDown,
-  TrendingUp,
   Truck,
-  type LucideIcon,
+  Users,
+  Utensils,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  DataTable,
+  DetailPanel,
+  EmptyState,
+  FilterBar,
+  MetricCard,
+  SearchInput,
+  SectionHeader,
+  Segments,
+  SettingsRow,
+  Status,
+  StatusBadge,
+  SURFACE,
+} from "@/components/panel";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -38,18 +43,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { saveFailed, useUnsavedWarning } from "@/hooks/use-panel";
 import {
   orderTypes,
   payName,
@@ -77,24 +73,6 @@ import { AT_PICKUP, formatSar } from "@/lib/orders";
 type Menu = Awaited<ReturnType<typeof fullMenuFn>>;
 type Item = Menu["items"][number];
 
-export function Status({ error, retry }: { error: unknown; retry: () => void }) {
-  return error ? (
-    <div role="alert" className="grid justify-items-center gap-3 p-10">
-      <p className="font-semibold">تعذّر التحميل. تحقق من الإنترنت.</p>
-      <Button className="h-11" onClick={retry}>
-        إعادة المحاولة
-      </Button>
-    </div>
-  ) : (
-    <div role="status" className="space-y-3">
-      <span className="sr-only">جارٍ التحميل</span>
-      {[0, 1, 2, 3].map((row) => (
-        <Skeleton key={row} className="h-16 rounded-xl" />
-      ))}
-    </div>
-  );
-}
-
 export function MenuTab({ role }: { role: Role }) {
   const admin = role === "admin";
   const load = useServerFn(fullMenuFn);
@@ -109,13 +87,10 @@ export function MenuTab({ role }: { role: Role }) {
   return (
     <div className="space-y-6">
       <div className="max-w-xl space-y-2">
-        <Input
-          type="search"
-          aria-label="ابحث عن صنف"
-          placeholder="ابحث عن صنف"
+        <SearchInput
+          label="ابحث عن صنف"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="h-12 bg-card text-base"
         />
         <p className="text-muted-foreground">
           {out ? `نفد الآن: ${out}. ` : ""}الصنف المتوقف يختفي من التطبيق
@@ -128,7 +103,7 @@ export function MenuTab({ role }: { role: Role }) {
         return (
           <section key={category.id} aria-label={category.name}>
             <CategoryHeader category={category} count={list.length} admin={admin} />
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            <ul className="grid grid-cols-2 gap-3 @2xl:grid-cols-3 @4xl:grid-cols-4 @6xl:grid-cols-5">
               {list.map((item) => (
                 <ProductCard
                   key={item.id}
@@ -142,7 +117,7 @@ export function MenuTab({ role }: { role: Role }) {
           </section>
         );
       })}
-      {!found.length && <p className="p-6 text-center">لا يوجد صنف بهذا الاسم.</p>}
+      {!found.length && <EmptyState icon={Utensils} title="لا يوجد صنف بهذا الاسم" />}
       {editing && <EditItem key={editing.id} item={editing} close={() => setEditing(null)} />}
     </div>
   );
@@ -161,17 +136,15 @@ function CategoryHeader({
   const save = useServerFn(setCategoryActiveFn);
   const change = useMutation({
     mutationFn: (active: boolean) => save({ data: { id: category.id, active } }),
-    onError: () => toast.error("لم يُحفظ التغيير. حاول مرة أخرى."),
+    onError: () => saveFailed(),
     onSettled: () => client.invalidateQueries({ queryKey: ["full-menu"] }),
   });
   const on = change.isPending ? change.variables : category.is_active;
   return (
-    <div className="mb-2 flex min-h-11 items-center gap-2">
-      <h2 className="text-lg font-bold">{category.name}</h2>
-      <span className="tabular-nums text-muted-foreground">{count}</span>
+    <SectionHeader title={category.name} detail={count}>
       {!on && <span className="font-semibold text-destructive">مخفية من التطبيق</span>}
       {admin && (
-        <label className="ms-auto flex min-h-11 items-center gap-2 text-muted-foreground">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-muted-foreground">
           إظهار الفئة
           <Switch
             dir="ltr"
@@ -182,7 +155,7 @@ function CategoryHeader({
           />
         </label>
       )}
-    </div>
+    </SectionHeader>
   );
 }
 
@@ -214,12 +187,12 @@ function ProductCard({
           { duration: 10_000 },
         );
     },
-    onError: () => toast.error("لم يُحفظ التغيير. حاول مرة أخرى."),
+    onError: () => saveFailed(),
     onSettled: () => client.invalidateQueries({ queryKey: ["full-menu"] }),
   });
   const on = change.isPending ? change.variables : item.is_active;
   return (
-    <li className="flex flex-col overflow-hidden rounded-xl bg-card">
+    <li className={`flex flex-col overflow-hidden ${SURFACE}`}>
       <div className="aspect-[4/3] bg-muted">
         {item.image_url && (
           <img
@@ -231,12 +204,14 @@ function ProductCard({
         )}
       </div>
       <div className="flex-1 px-3 pt-3">
-        <h3 className="font-bold leading-snug">{item.name}</h3>
+        <h3 className="text-lg font-bold">{item.name}</h3>
         <p className="tabular-nums text-muted-foreground">{formatSar(item.price)} ر.س</p>
         {item.stopped && <p className="text-sm text-destructive">متوقف لأن خياراته نفدت</p>}
       </div>
       <div className="flex min-h-14 items-center px-3">
-        <label className="flex min-h-11 items-center gap-2 font-semibold">
+        <label
+          className={`flex min-h-11 items-center gap-2 font-semibold ${viewOnly ? "" : "cursor-pointer"}`}
+        >
           <Switch
             dir="ltr"
             className={viewOnly ? "hidden" : ""}
@@ -245,9 +220,7 @@ function ProductCard({
             disabled={change.isPending}
             onCheckedChange={(next) => change.mutate(next)}
           />
-          <span className={on ? "text-muted-foreground" : "text-destructive"}>
-            {on ? "متوفر" : "نفد"}
-          </span>
+          <span className={on ? "text-success" : "text-destructive"}>{on ? "متوفر" : "نفد"}</span>
         </label>
         {edit && (
           <Button
@@ -279,7 +252,6 @@ function EditItem({ item, close }: { item: Item; close: () => void }) {
     onError: () => setError("لم يُحفظ التغيير. حاول مرة أخرى."),
   });
   function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
     const form = new FormData(event.currentTarget);
     const price = toHalalas(String(form.get("price")));
     const typed = String(form.get("calories")).trim();
@@ -297,66 +269,63 @@ function EditItem({ item, close }: { item: Item; close: () => void }) {
     });
   }
   return (
-    <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent dir="rtl" className="bg-card [&>button]:left-4 [&>button]:right-auto">
-        <form onSubmit={submit} className="space-y-5">
-          <DialogHeader className="pe-8 sm:text-start">
-            <DialogTitle>{item.name}</DialogTitle>
-            <DialogDescription>يظهر التعديل للعملاء فور حفظه.</DialogDescription>
-          </DialogHeader>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="price">السعر (ر.س)</Label>
-              <Input
-                id="price"
-                name="price"
-                inputMode="decimal"
-                defaultValue={formatSar(item.price)}
-                required
-                className="h-11"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="calories">السعرات</Label>
-              <Input
-                id="calories"
-                name="calories"
-                inputMode="numeric"
-                defaultValue={item.calories ?? ""}
-                className="h-11"
-              />
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="description">الوصف</Label>
-            <Textarea
-              id="description"
-              name="description"
-              rows={4}
-              maxLength={500}
-              defaultValue={item.description ?? ""}
-              aria-describedby="description-hint"
-            />
-            <p id="description-hint" className="text-sm text-muted-foreground">
-              اكتب المكونات هنا، فمنها تظهر خيارات «على ذوقك» للعميل.
-            </p>
-          </div>
-          {error && (
-            <p role="alert" className="font-semibold text-destructive">
-              {error}
-            </p>
-          )}
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="ghost" className="h-11" onClick={close}>
-              إلغاء
-            </Button>
-            <Button type="submit" className="h-11" disabled={save.isPending}>
-              {save.isPending ? "جارٍ الحفظ" : "حفظ"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <DetailPanel
+      title={item.name}
+      description="يظهر التعديل للعملاء فور حفظه."
+      close={close}
+      onSubmit={submit}
+      footer={(leave) => (
+        <>
+          <Button type="submit" loading={save.isPending} className="flex-1">
+            حفظ
+          </Button>
+          <Button type="button" variant="ghost" onClick={leave}>
+            إلغاء
+          </Button>
+        </>
+      )}
+    >
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="price">السعر (ر.س)</Label>
+          <Input
+            id="price"
+            name="price"
+            inputMode="decimal"
+            defaultValue={formatSar(item.price)}
+            required
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="calories">السعرات</Label>
+          <Input
+            id="calories"
+            name="calories"
+            inputMode="numeric"
+            defaultValue={item.calories ?? ""}
+          />
+        </div>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="description">الوصف</Label>
+        <Textarea
+          id="description"
+          name="description"
+          rows={4}
+          maxLength={500}
+          defaultValue={item.description ?? ""}
+          aria-describedby="description-hint"
+        />
+        <p id="description-hint" className="text-sm text-muted-foreground">
+          اكتب المكونات هنا، فمنها تظهر خيارات «على ذوقك» للعميل.
+        </p>
+      </div>
+      {error && (
+        <p role="alert" className="font-semibold text-destructive">
+          {error}
+        </p>
+      )}
+    </DetailPanel>
   );
 }
 
@@ -368,23 +337,15 @@ const periods = [
 
 type Days = (typeof periods)[number]["days"];
 
-function PeriodPicker({ days, pick }: { days: Days; pick: (days: Days) => void }) {
-  return (
-    <Tabs dir="rtl" value={String(days)} onValueChange={(v) => pick(Number(v) as Days)}>
-      <TabsList className="h-12 bg-card" aria-label="الفترة">
-        {periods.map((p) => (
-          <TabsTrigger
-            key={p.days}
-            value={String(p.days)}
-            className="h-10 px-4 text-base data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none"
-          >
-            {p.name}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
-  );
-}
+// shortcut: three ready periods; free dates need the server to accept two dates.
+const DateRangePicker = ({ days, pick }: { days: Days; pick: (days: Days) => void }) => (
+  <Segments
+    label="الفترة"
+    value={String(days)}
+    pick={(value) => pick(Number(value) as Days)}
+    options={periods.map((p) => ({ value: String(p.days), name: p.name }))}
+  />
+);
 
 export function DashboardTab() {
   const load = useServerFn(dashboardFn);
@@ -398,7 +359,7 @@ export function DashboardTab() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <PeriodPicker days={days} pick={setDays} />
+        <DateRangePicker days={days} pick={setDays} />
         <p className="text-muted-foreground">
           يبدأ اليوم 6:00 صباحًا. المقارنة مع الفترة السابقة حتى هذه الساعة.
         </p>
@@ -408,11 +369,11 @@ export function DashboardTab() {
       ) : (
         <>
           {data.testMode && (
-            <p className="rounded-xl bg-card p-4 font-semibold">
+            <p className="rounded-xl bg-info-subtle p-4 font-semibold text-info">
               الدفع في الوضع التجريبي، فهذه الأرقام ليست مبيعات حقيقية.
             </p>
           )}
-          <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <dl className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-4">
             {(
               [
                 [Banknote, "المبيعات", "revenue", true],
@@ -421,27 +382,26 @@ export function DashboardTab() {
                 [CircleCheck, "الطلبات المكتملة", "completed", false],
               ] as const
             ).map(([icon, label, key, money]) => (
-              <Figure
+              <MetricCard
                 key={key}
                 icon={icon}
                 label={label}
-                value={money ? `${formatSar(data[key])} ر.س` : data[key]}
+                value={money ? formatSar(data[key]) : data[key]}
+                {...(money ? { unit: "ر.س" } : {})}
                 now={data[key]}
                 before={data.before[key]}
               />
             ))}
           </dl>
           {data.count === 0 ? (
-            <p className="rounded-xl border border-dashed p-10 text-center text-muted-foreground">
-              لا توجد مبيعات في هذه الفترة
-            </p>
+            <EmptyState icon={Receipt} title="لا توجد مبيعات في هذه الفترة" />
           ) : (
-            <div className={days === 1 ? "" : "grid items-start gap-5 xl:grid-cols-[3fr_2fr]"}>
+            <div className={days === 1 ? "" : "grid items-start gap-5 @5xl:grid-cols-[3fr_2fr]"}>
               {days !== 1 && <DailyChart key={days} daily={data.daily} />}
-              <div className={`grid items-start gap-5 ${days === 1 ? "md:grid-cols-2" : ""}`}>
+              <div className={`grid items-start gap-5 ${days === 1 ? "@3xl:grid-cols-2" : ""}`}>
                 <OrderTypes data={data} />
-                <section className="rounded-xl bg-card p-5">
-                  <h2 className="mb-2 text-lg font-bold">الأكثر طلبًا</h2>
+                <section className={`p-5 ${SURFACE}`}>
+                  <h2 className="mb-2 text-xl font-bold">الأكثر طلبًا</h2>
                   <ol className="divide-y">
                     {data.best.map((item) => (
                       <li key={item.name} className="flex items-baseline gap-3 py-2.5">
@@ -463,42 +423,6 @@ export function DashboardTab() {
   );
 }
 
-function Figure({
-  icon: Icon,
-  label,
-  value,
-  now,
-  before,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string | number;
-  now: number;
-  before: number;
-}) {
-  // Nothing to compare with in the first days.
-  const change = before ? Math.round(((now - before) / before) * 100) : null;
-  const Trend = change && change < 0 ? TrendingDown : TrendingUp;
-  return (
-    <div className="flex items-center gap-3 rounded-xl bg-card p-4">
-      <div className="min-w-0 flex-1">
-        <dt className="text-sm text-muted-foreground">{label}</dt>
-        <dd className="text-xl font-bold tabular-nums sm:text-2xl">{value}</dd>
-        {change !== null && (
-          <dd className="flex items-center gap-1 text-sm tabular-nums text-muted-foreground">
-            {change !== 0 && <Trend aria-hidden className="size-4 shrink-0" />}
-            {change === 0 ? "مثل السابقة" : `${change > 0 ? "أعلى" : "أقل"} ${Math.abs(change)}%`}
-          </dd>
-        )}
-      </div>
-      <Icon
-        aria-hidden
-        className="hidden size-10 shrink-0 rounded-lg bg-muted p-2.5 min-[420px]:block"
-      />
-    </div>
-  );
-}
-
 type Totals = Awaited<ReturnType<typeof dashboardFn>>;
 type Daily = Totals["daily"];
 
@@ -509,8 +433,8 @@ function OrderTypes({ data }: { data: Totals }) {
     { name: orderTypes.delivery, icon: Truck, count: data.delivery },
   ];
   return (
-    <section className="rounded-xl bg-card p-5">
-      <h2 className="mb-3 text-lg font-bold">أنواع الطلبات</h2>
+    <section className={`p-5 ${SURFACE}`}>
+      <h2 className="mb-3 text-xl font-bold">أنواع الطلبات</h2>
       <ul className="space-y-3">
         {rows.map(({ name, icon: Icon, count }) => (
           <li key={name}>
@@ -545,8 +469,8 @@ function DailyChart({ daily }: { daily: Daily }) {
     riyadh(iso, { day: "numeric", month: "long", ...more });
   const every = daily.length > 7 ? 5 : 1;
   return (
-    <section className="rounded-xl bg-card p-5">
-      <h2 className="text-lg font-bold">المبيعات اليومية</h2>
+    <section className={`p-5 ${SURFACE}`}>
+      <h2 className="text-xl font-bold">المبيعات اليومية</h2>
       <p className="min-h-7 tabular-nums text-muted-foreground">
         {shown
           ? `${name(shown.day, { weekday: "long" })}: ${formatSar(shown.total)} ر.س، ${shown.count} طلب`
@@ -589,24 +513,26 @@ function DailyChart({ daily }: { daily: Daily }) {
         <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
           عرض الأرقام في جدول
         </summary>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-start">اليوم</TableHead>
-              <TableHead className="text-start">الطلبات</TableHead>
-              <TableHead className="text-start">المبيعات</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody className="tabular-nums">
+        <table className="w-full tabular-nums">
+          <thead>
+            <tr className="border-b text-start text-sm text-muted-foreground">
+              {["اليوم", "الطلبات", "المبيعات"].map((head) => (
+                <th key={head} scope="col" className="py-2 text-start font-semibold">
+                  {head}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y">
             {[...daily].reverse().map((d) => (
-              <TableRow key={d.day}>
-                <TableCell>{name(d.day)}</TableCell>
-                <TableCell>{d.count}</TableCell>
-                <TableCell>{formatSar(d.total)} ر.س</TableCell>
-              </TableRow>
+              <tr key={d.day}>
+                <td className="py-2">{name(d.day)}</td>
+                <td>{d.count}</td>
+                <td>{formatSar(d.total)} ر.س</td>
+              </tr>
             ))}
-          </TableBody>
-        </Table>
+          </tbody>
+        </table>
       </details>
     </section>
   );
@@ -630,7 +556,7 @@ function Filter<T extends string>({
     <Select dir="rtl" value={value} onValueChange={(v) => pick(v as T)}>
       <SelectTrigger
         aria-label={label}
-        className="h-12 w-auto min-w-40 flex-1 text-base sm:flex-none"
+        className="h-13 w-auto min-w-40 flex-1 cursor-pointer @3xl:flex-none"
       >
         <SelectValue />
       </SelectTrigger>
@@ -703,62 +629,58 @@ export function OrderLogTab({ role, search = "" }: { role: Role; search?: string
           ]),
         ]),
       ),
-    onError: () => toast.error("لم يكتمل التنزيل. حاول مرة أخرى."),
+    onError: () => saveFailed("لم يكتمل التنزيل. حاول مرة أخرى."),
   });
   const data = log.data;
   return (
     <div className="space-y-5">
-      <div className="space-y-3 rounded-xl bg-card p-4">
+      <FilterBar>
         <form
           role="search"
-          className="flex gap-2"
+          className="flex w-full gap-2"
           onSubmit={(event) => {
             event.preventDefault();
             change({ search: String(new FormData(event.currentTarget).get("search")).trim() });
           }}
         >
-          <Input
-            type="search"
+          <SearchInput
             name="search"
             inputMode="numeric"
             maxLength={30}
-            aria-label="رقم الطلب أو الجوال"
-            placeholder="رقم الطلب أو الجوال"
+            label="رقم الطلب أو الجوال"
             defaultValue={search}
-            className="h-12 text-base"
+            className="flex-1"
             // Clearing the box brings the full list back.
             onChange={(event) => event.target.value || change({ search: "" })}
           />
-          <Button type="submit" size="icon" className="size-12 shrink-0" aria-label="بحث">
-            <Search aria-hidden className="size-5" />
+          <Button type="submit" variant="secondary">
+            بحث
           </Button>
         </form>
-        <div className="flex flex-wrap items-center gap-2">
-          {filter.search ? (
-            <p className="py-3 text-muted-foreground">يشمل البحث كل الفترات.</p>
-          ) : (
-            <PeriodPicker days={filter.days} pick={(days) => change({ days })} />
-          )}
-          <Filter
-            label="حالة الطلب"
-            options={states}
-            value={filter.state}
-            pick={(state) => change({ state })}
-          />
-          <Filter
-            label="نوع الطلب"
-            options={types}
-            value={filter.type}
-            pick={(type) => change({ type })}
-          />
-        </div>
-      </div>
+        {filter.search ? (
+          <p className="py-3 text-muted-foreground">يشمل البحث كل الفترات.</p>
+        ) : (
+          <DateRangePicker days={filter.days} pick={(days) => change({ days })} />
+        )}
+        <Filter
+          label="حالة الطلب"
+          options={states}
+          value={filter.state}
+          pick={(state) => change({ state })}
+        />
+        <Filter
+          label="نوع الطلب"
+          options={types}
+          value={filter.type}
+          pick={(type) => change({ type })}
+        />
+      </FilterBar>
       {!data ? (
         <Status error={log.error} retry={() => void log.refetch()} />
       ) : data.total === 0 ? (
-        <p className="rounded-xl border border-dashed p-10 text-center text-muted-foreground">
-          لا توجد طلبات مطابقة
-        </p>
+        <EmptyState icon={SearchX} title="لا توجد طلبات مطابقة">
+          جرّب فترة أطول أو رقمًا آخر.
+        </EmptyState>
       ) : (
         <section aria-label="نتائج السجل">
           <div className="mb-2 flex min-h-11 items-center justify-between gap-3">
@@ -766,28 +688,63 @@ export function OrderLogTab({ role, search = "" }: { role: Role; search?: string
             {role === "admin" && (
               <Button
                 variant="outline"
-                className="h-11"
-                disabled={download.isPending}
+                loading={download.isPending}
                 onClick={() => download.mutate()}
               >
-                <Download aria-hidden className="size-4" />
-                {download.isPending ? "جارٍ التجهيز" : "تحميل Excel"}
+                <Download aria-hidden />
+                تحميل Excel
               </Button>
             )}
           </div>
-          <ul className="divide-y rounded-xl bg-card">
-            {data.orders.map((order) => (
-              <PastOrder key={order.order_no} order={order} />
-            ))}
-          </ul>
+          <DataTable
+            label="سجل الطلبات"
+            rows={data.orders}
+            rowKey={(o) => o.order_no}
+            columns={[
+              {
+                name: "الطلب",
+                cell: (o) => (
+                  // The link covers the whole row.
+                  <a
+                    href={`#order=${o.id}`}
+                    className="font-bold tabular-nums after:absolute after:inset-0"
+                  >
+                    {o.order_no}
+                  </a>
+                ),
+              },
+              {
+                name: "الحالة",
+                cell: (o) => <StatusBadge status={o.status}>{stateName(o)}</StatusBadge>,
+              },
+              { name: "العميل", cell: (o) => o.customer_name, className: "@max-3xl:order-2" },
+              {
+                name: "النوع",
+                cell: (o) => typeName(o),
+                className: "text-muted-foreground @max-3xl:order-3",
+              },
+              {
+                name: "الوقت",
+                cell: (o) =>
+                  riyadh(o.paid_at, {
+                    day: "numeric",
+                    month: "long",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  }),
+                className: "text-muted-foreground tabular-nums @max-3xl:order-4",
+              },
+              {
+                name: "المبلغ",
+                cell: (o) => `${formatSar(o.total)} ر.س`,
+                className:
+                  "whitespace-nowrap font-bold tabular-nums @max-3xl:order-1 @max-3xl:ms-auto",
+              },
+            ]}
+          />
           {data.pages > 1 && (
             <nav aria-label="الصفحات" className="mt-3 flex items-center justify-center gap-4">
-              <Button
-                variant="outline"
-                className="h-11"
-                disabled={page === 0}
-                onClick={() => setPage(page - 1)}
-              >
+              <Button variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>
                 السابق
               </Button>
               <span className="tabular-nums">
@@ -795,7 +752,6 @@ export function OrderLogTab({ role, search = "" }: { role: Role; search?: string
               </span>
               <Button
                 variant="outline"
-                className="h-11"
                 disabled={page + 1 >= data.pages}
                 onClick={() => setPage(page + 1)}
               >
@@ -809,41 +765,11 @@ export function OrderLogTab({ role, search = "" }: { role: Role; search?: string
   );
 }
 
-function PastOrder({ order }: { order: Sale }) {
-  return (
-    <li>
-      <a
-        href={`#order=${order.id}`}
-        className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 transition-colors hover:bg-muted/50"
-      >
-        <span className="font-bold tabular-nums">{order.order_no}</span>
-        <span
-          className={`rounded-md bg-muted px-2 py-0.5 text-sm font-semibold ${
-            order.status === "rejected" ? "text-destructive" : ""
-          }`}
-        >
-          {stateName(order)}
-        </span>
-        <span>{order.customer_name}</span>
-        <span className="ms-auto font-bold tabular-nums sm:order-last sm:ms-0 sm:w-28 sm:text-end">
-          {formatSar(order.total)} ر.س
-        </span>
-        <span className="w-full text-muted-foreground sm:ms-auto sm:w-auto">
-          {typeName(order)}،{" "}
-          {riyadh(order.paid_at, {
-            day: "numeric",
-            month: "long",
-            hour: "numeric",
-            minute: "2-digit",
-          })}
-        </span>
-      </a>
-    </li>
-  );
-}
-
 const PhoneLink = ({ phone }: { phone: string }) => (
-  <a href={`tel:${phone}`} className="inline-flex min-h-11 items-center gap-1.5 underline">
+  <a
+    href={`tel:${phone}`}
+    className="inline-flex min-h-11 items-center gap-1.5 underline underline-offset-4"
+  >
     <Phone aria-hidden className="size-4" />
     <span dir="ltr">{phone}</span>
   </a>
@@ -859,13 +785,10 @@ export function CustomersTab() {
   return (
     <div className="space-y-4">
       <div className="max-w-xl space-y-2">
-        <Input
-          type="search"
-          aria-label="ابحث بالاسم أو الجوال"
-          placeholder="ابحث بالاسم أو الجوال"
+        <SearchInput
+          label="ابحث بالاسم أو الجوال"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="h-12 bg-card text-base"
         />
         <p className="text-muted-foreground">
           من طلبوا خلال آخر 12 شهرًا: {total}.
@@ -873,25 +796,42 @@ export function CustomersTab() {
         </p>
       </div>
       {found.length === 0 ? (
-        <p className="rounded-xl border border-dashed p-10 text-center text-muted-foreground">
-          {total ? "لا يوجد عميل مطابق" : "لا يوجد عملاء بعد"}
-        </p>
+        <EmptyState icon={Users} title={total ? "لا يوجد عميل مطابق" : "لا يوجد عملاء بعد"} />
       ) : (
-        <ul className="divide-y rounded-xl bg-card">
-          {found.map((c) => (
-            <li key={c.phone} className="flex flex-wrap items-center gap-x-5 px-4 py-2">
-              <div className="min-w-40 flex-1">
-                <h3 className="font-bold">{c.name}</h3>
-                <PhoneLink phone={c.phone} />
-              </div>
-              <p className="w-24 tabular-nums">الطلبات: {c.count}</p>
-              <p className="w-32 font-bold tabular-nums sm:text-end">{formatSar(c.total)} ر.س</p>
-              <p className="text-muted-foreground max-sm:w-full sm:w-44 sm:text-end">
-                آخر طلب {riyadh(c.last, { day: "numeric", month: "long" })}
-              </p>
-            </li>
-          ))}
-        </ul>
+        <DataTable
+          label="العملاء"
+          rows={found}
+          rowKey={(c) => c.phone}
+          columns={[
+            {
+              name: "العميل",
+              cell: (c) => <h2 className="text-lg font-bold">{c.name}</h2>,
+              className: "@max-3xl:flex-1",
+            },
+            {
+              name: "الجوال",
+              cell: (c) => <PhoneLink phone={c.phone} />,
+              className: "@max-3xl:order-2 @max-3xl:w-full",
+            },
+            {
+              name: "الطلبات",
+              cell: (c) => c.count,
+              labelled: true,
+              className: "tabular-nums @max-3xl:order-3",
+            },
+            {
+              name: "آخر طلب",
+              cell: (c) => riyadh(c.last, { day: "numeric", month: "long" }),
+              labelled: true,
+              className: "text-muted-foreground @max-3xl:order-3",
+            },
+            {
+              name: "إجمالي المشتريات",
+              cell: (c) => `${formatSar(c.total)} ر.س`,
+              className: "whitespace-nowrap font-bold tabular-nums",
+            },
+          ]}
+        />
       )}
     </div>
   );
@@ -906,10 +846,12 @@ export function SettingsTab({ settings }: { settings: StoreSettings }) {
   const [fee, setFee] = useState(formatSar(settings.delivery_fee));
   const halalas = toHalalas(fee);
   const valid = halalas !== null && halalas <= 20_000;
+  const changed = enabled !== settings.delivery_enabled || halalas !== settings.delivery_fee;
+  useUnsavedWarning(changed);
   const save = useMutation({
     mutationFn: () => update({ data: { enabled, fee: halalas ?? settings.delivery_fee } }),
     onSuccess: () => toast.success("حُفظت الإعدادات."),
-    onError: () => toast.error("لم يُحفظ التغيير. حاول مرة أخرى."),
+    onError: () => saveFailed(),
     onSettled: () => client.invalidateQueries({ queryKey: ["settings"] }),
   });
   return (
@@ -918,15 +860,19 @@ export function SettingsTab({ settings }: { settings: StoreSettings }) {
         event.preventDefault();
         if (valid) save.mutate();
       }}
-      className="max-w-md space-y-5 rounded-xl bg-card p-5"
+      className={`max-w-2xl ${SURFACE}`}
     >
-      <h2 className="text-lg font-bold">التوصيل</h2>
-      <label className="flex min-h-11 items-center justify-between gap-3 font-semibold">
-        استقبال طلبات التوصيل
-        <Switch dir="ltr" checked={enabled} onCheckedChange={setEnabled} />
-      </label>
-      <div className="space-y-2">
-        <Label htmlFor="fee">رسوم التوصيل (ر.س)</Label>
+      <h2 className="border-b px-5 py-4 text-xl font-bold">التوصيل</h2>
+      <SettingsRow
+        id="delivery"
+        name="استقبال طلبات التوصيل"
+        detail="عند إيقافه يبقى الاستلام من الفرع فقط."
+      >
+        <label className="flex min-h-11 cursor-pointer items-center">
+          <Switch id="delivery" dir="ltr" checked={enabled} onCheckedChange={setEnabled} />
+        </label>
+      </SettingsRow>
+      <SettingsRow id="fee" name="رسوم التوصيل (ر.س)" detail="تُضاف على كل طلب توصيل.">
         <Input
           id="fee"
           inputMode="decimal"
@@ -935,15 +881,27 @@ export function SettingsTab({ settings }: { settings: StoreSettings }) {
           disabled={!enabled}
           aria-invalid={!valid}
           aria-describedby="fee-error"
-          className="h-11"
+          className="w-32 tabular-nums"
         />
-        <p id="fee-error" role="alert" className="text-sm font-semibold text-destructive">
+        <p
+          id="fee-error"
+          role="alert"
+          className="w-full text-sm font-semibold text-destructive empty:hidden"
+        >
           {valid ? "" : "اكتب مبلغًا من 0 إلى 200 ريال."}
         </p>
+      </SettingsRow>
+      <div className="flex flex-wrap items-center justify-end gap-4 px-5 py-4">
+        {changed && <p className="text-muted-foreground">لديك تغييرات لم تُحفظ.</p>}
+        <Button
+          type="submit"
+          className="min-w-28"
+          disabled={!valid || !changed}
+          loading={save.isPending}
+        >
+          حفظ
+        </Button>
       </div>
-      <Button type="submit" className="h-12 w-full text-base" disabled={!valid || save.isPending}>
-        {save.isPending ? "جارٍ الحفظ" : "حفظ"}
-      </Button>
     </form>
   );
 }
