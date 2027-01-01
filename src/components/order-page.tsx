@@ -114,7 +114,7 @@ export function OrderPage({ id, viewOnly }: { id: string; viewOnly: boolean }) {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
         <Button asChild variant="ghost" size="icon" className="size-11 print:hidden">
           <a href="#" aria-label="رجوع" title="رجوع">
             <ArrowRight aria-hidden className="size-5" />
@@ -125,7 +125,7 @@ export function OrderPage({ id, viewOnly }: { id: string; viewOnly: boolean }) {
             <h2
               ref={heading}
               tabIndex={-1}
-              className="text-2xl font-bold tabular-nums outline-none"
+              className="text-xl font-bold tabular-nums outline-none sm:text-2xl"
             >
               طلب رقم {data.order_no}
             </h2>
