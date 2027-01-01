@@ -6,6 +6,7 @@ import {
   OrderError,
   normalizePhone,
   callOrderInput,
+  choicesAgain,
   orderInput,
   publicOrigin,
   orderNotice,
@@ -56,6 +57,20 @@ describe("priceCart", () => {
   );
   it("refuses an item that is not on the active menu", () => {
     expect(() => priceCart(line(["size:s"]), [])).toThrow("item_unavailable");
+  });
+});
+
+describe("choicesAgain", () => {
+  const two = (id: string) => ({ ...item.options[0]!, id });
+  const combo = { ...item, options: [two("a"), two("b")] };
+  it("finds past choices, also when two options use the same names", () => {
+    expect(choicesAgain(["كبير", "كبير"], combo)).toEqual(["a:l", "b:l"]);
+    expect(choicesAgain([], { ...item, options: [] })).toEqual([]);
+  });
+  it("gives up when a choice is gone or missing", () => {
+    expect(choicesAgain(["وسط"], item)).toBeNull();
+    expect(choicesAgain(["كبير"], combo)).toBeNull();
+    expect(choicesAgain(["كبير"], { ...item, options: [] })).toBeNull();
   });
 });
 

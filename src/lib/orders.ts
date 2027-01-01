@@ -46,10 +46,12 @@ export const isOwed = (o: { payment_id: string | null; status: OrderStatus }) =>
 
 export type PaymentStatus = "pending" | "paid" | "refunded" | "refund_failed";
 
+export const latinDigits = (text: string) =>
+  text.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+
 /** Turns Arabic digits, spaces and a +966 prefix into the 05xxxxxxxx form. */
 export function normalizePhone(input: string): string {
-  const digits = input
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+  const digits = latinDigits(input)
     .replace(/\D/g, "")
     .replace(/^(?:00)?966/, "");
   return digits.startsWith("5") ? `0${digits}` : digits;
@@ -141,6 +143,25 @@ export function priceCart(cart: OrderInput["items"], menu: MenuItem[]) {
     };
   });
   return { lines, subtotal: lines.reduce((sum, l) => sum + l.total, 0) };
+}
+
+/** The `option:choice` ids of a past line on today's menu. Null when a choice is gone or a new one is needed. */
+export function choicesAgain(names: string[], item: MenuItem): string[] | null {
+  // Receipts list the choices option by option, and two options may use the same names.
+  const left = [...names];
+  const ids: string[] = [];
+  for (const option of item.options) {
+    const picked = new Set<string>();
+    while (picked.size < option.max) {
+      const next = option.choices.find((c) => c.name === left[0] && !picked.has(c.id));
+      if (!next) break;
+      picked.add(next.id);
+      left.shift();
+    }
+    if (picked.size < option.min) return null;
+    ids.push(...[...picked].map((id) => `${option.id}:${id}`));
+  }
+  return left.length ? null : ids;
 }
 
 /** Calories are kept as the last line of the description until menu_items has a column for them. */

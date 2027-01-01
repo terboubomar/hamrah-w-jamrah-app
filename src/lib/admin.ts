@@ -1,6 +1,7 @@
 import {
   TO_CAR,
   isOwed,
+  latinDigits,
   type MenuItem,
   type OrderLine,
   type OrderStatus,
@@ -19,10 +20,7 @@ export const periodStart = (days: number, now = Date.now()) =>
 
 /** Reads a price typed in riyals, in Arabic or Latin digits. Null when it is not one. */
 export function toHalalas(typed: string): number | null {
-  const text = typed
-    .trim()
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[٫,]/, ".");
+  const text = latinDigits(typed.trim()).replace(/[٫,]/, ".");
   return /^\d{1,4}(\.\d{1,2})?$/.test(text) ? Math.round(Number(text) * 100) : null;
 }
 

@@ -333,7 +333,11 @@ function Board({ role }: { role: Role }) {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
         <header className="flex min-h-16 flex-wrap items-center gap-x-4 bg-card px-5 py-2">
-          <h1 className="text-xl font-bold">{shown.find((p) => p.value === page)?.name}</h1>
+          <h1 className="text-xl font-bold">
+            {page === "orders" && ordering
+              ? "طلب هاتفي"
+              : shown.find((p) => p.value === page)?.name}
+          </h1>
           <div className="ms-auto flex items-center gap-1">
             <OpenSwitch viewOnly={!branch} />
             <Button
