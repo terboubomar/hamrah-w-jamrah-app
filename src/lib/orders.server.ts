@@ -259,12 +259,6 @@ export async function confirmRecentPayments() {
   };
 }
 
-export async function assertStaff(userId: string) {
-  const row = await db.from("staff").select("user_id").eq("user_id", userId).maybeSingle();
-  if (row.error) throw new Error(row.error.message);
-  if (!row.data) throw new Error("not_staff");
-}
-
 /** A failed notification never blocks the cashier. The order screen shows every update anyway. */
 async function notify(order: OrderRow) {
   const notice = orderNotice(order);

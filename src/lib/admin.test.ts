@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   customersOf,
   periodStart,
+  readRole,
   sellable,
   summarise,
   toCsv,
@@ -112,5 +113,16 @@ describe("admin rules", () => {
   });
   it("writes a spreadsheet that cannot run formulas", () => {
     expect(toCsv([["=1+1", 'قال "نعم"', 5]])).toBe('\uFEFF"\'=1+1","قال ""نعم""","5"');
+  });
+  it("gives no access to a role it does not know", () => {
+    expect([undefined, "admin", "cashier", "agent", "owner", "", 1].map(readRole)).toEqual([
+      "cashier",
+      "admin",
+      "cashier",
+      "agent",
+      null,
+      null,
+      null,
+    ]);
   });
 });

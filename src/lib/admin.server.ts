@@ -1,17 +1,108 @@
-import { customersOf, periodStart, sellable, summarise, type Sale } from "./admin";
+import {
+  customersOf,
+  periodStart,
+  readRole,
+  sellable,
+  summarise,
+  type Role,
+  type Sale,
+} from "./admin";
 import { isTestMode } from "./moyasar.server";
 import { joinCalories, normalizePhone, splitCalories, TO_CAR, type MenuItem } from "./orders";
 import { db, must } from "./orders.server";
 
-/** `app_metadata` can only be written with the service role, so a user cannot make themselves an admin. */
-export async function isAdmin(userId: string) {
+/**
+ * `app_metadata` can only be written with the service role, so a user cannot pick their own role.
+ * Removing someone from the staff table ends their access at once, even while they are signed in.
+ */
+export async function staffRole(userId: string): Promise<Role | null> {
+  const row = await db.from("staff").select("user_id").eq("user_id", userId).maybeSingle();
+  if (row.error) throw new Error(row.error.message);
+  if (!row.data) return null;
   const { data, error } = await db.auth.admin.getUserById(userId);
   if (error) throw new Error(error.message);
-  return data.user.app_metadata["role"] === "admin";
+  return readRole(data.user.app_metadata["role"]);
 }
 
-export async function assertAdmin(userId: string) {
-  if (!(await isAdmin(userId))) throw new Error("not_admin");
+export async function assertRole(userId: string, ...allowed: Role[]) {
+  const role = await staffRole(userId);
+  if (!role || !allowed.includes(role)) throw new Error("not_allowed");
+}
+
+export async function listEmployees() {
+  const rows = must(await db.from("staff").select("user_id").order("created_at")) as {
+    user_id: string;
+  }[];
+  return Promise.all(
+    rows.map(async ({ user_id }) => {
+      const { data, error } = await db.auth.admin.getUserById(user_id);
+      if (error) throw new Error(error.message);
+      const { app_metadata: meta, email = "", last_sign_in_at } = data.user;
+      return {
+        id: user_id,
+        name: typeof meta["name"] === "string" ? meta["name"] : "",
+        email,
+        role: readRole(meta["role"]),
+        lastSignIn: last_sign_in_at ?? null,
+      };
+    }),
+  );
+}
+
+type Saved = { ok: true } | { ok: false; reason: "email_used" | "weak_password" };
+function refused(error: { code?: string | undefined; message: string }): Saved {
+  if (error.code === "email_exists" || error.code === "user_already_exists")
+    return { ok: false, reason: "email_used" };
+  if (error.code === "weak_password") return { ok: false, reason: "weak_password" };
+  throw new Error(error.message);
+}
+
+export async function addEmployee(input: {
+  name: string;
+  email: string;
+  password: string;
+  role: Role;
+}): Promise<Saved> {
+  const { data, error } = await db.auth.admin.createUser({
+    email: input.email,
+    password: input.password,
+    email_confirm: true,
+    app_metadata: { role: input.role, name: input.name },
+  });
+  if (error) return refused(error);
+  const added = await db.from("staff").insert({ user_id: data.user.id });
+  if (added.error) {
+    // Without this the email would stay taken by an account with no access.
+    await db.auth.admin.deleteUser(data.user.id);
+    throw new Error(added.error.message);
+  }
+  return { ok: true };
+}
+
+/** Only staff accounts can be changed here, and nobody can lock themselves out of the panel. */
+async function assertChangeable(id: string, by: string, locksOut: boolean) {
+  if (id === by && locksOut) throw new Error("own_account");
+  const row = await db.from("staff").select("user_id").eq("user_id", id).maybeSingle();
+  must(row);
+}
+
+export async function updateEmployee(
+  input: { id: string; name: string; role: Role; password?: string | undefined },
+  by: string,
+): Promise<Saved> {
+  await assertChangeable(input.id, by, input.role !== "admin");
+  const { error } = await db.auth.admin.updateUserById(input.id, {
+    app_metadata: { role: input.role, name: input.name },
+    ...(input.password ? { password: input.password } : {}),
+  });
+  return error ? refused(error) : { ok: true };
+}
+
+export async function removeEmployee(id: string, by: string) {
+  await assertChangeable(id, by, true);
+  // The staff row goes with the account.
+  const { error } = await db.auth.admin.deleteUser(id);
+  if (error) throw new Error(error.message);
 }
 
 /** The whole menu, with what is sold out. */

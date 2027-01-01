@@ -3,21 +3,15 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-// Cashier actions. Each one checks on the server that the signed-in user is branch staff.
+import { ROLES } from "./admin";
+
+// Cashier actions. Each one checks the role of the signed-in user on the server.
 
 export const checkStaff = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { assertStaff } = await import("./orders.server");
-    const { isAdmin } = await import("./admin.server");
-    try {
-      await assertStaff(context.userId);
-      return { staff: true, admin: await isAdmin(context.userId) };
-    } catch (error) {
-      if (error instanceof Error && error.message === "not_staff")
-        return { staff: false, admin: false };
-      throw error;
-    }
+    const { staffRole } = await import("./admin.server");
+    return { role: await staffRole(context.userId) };
   });
 
 export const moveOrderFn = createServerFn({ method: "POST" })
@@ -38,8 +32,9 @@ export const moveOrderFn = createServerFn({ method: "POST" })
     ]),
   )
   .handler(async ({ data, context }) => {
-    const { assertStaff, moveOrder } = await import("./orders.server");
-    await assertStaff(context.userId);
+    const { moveOrder } = await import("./orders.server");
+    const { assertRole } = await import("./admin.server");
+    await assertRole(context.userId, "admin", "cashier");
     return moveOrder(data);
   });
 
@@ -47,16 +42,18 @@ export const retryRefundFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(z.object({ id: z.uuid() }))
   .handler(async ({ data, context }) => {
-    const { assertStaff, retryRefund } = await import("./orders.server");
-    await assertStaff(context.userId);
+    const { retryRefund } = await import("./orders.server");
+    const { assertRole } = await import("./admin.server");
+    await assertRole(context.userId, "admin", "cashier");
     return retryRefund(data.id);
   });
 
 export const confirmRecentPaymentsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { assertStaff, confirmRecentPayments } = await import("./orders.server");
-    await assertStaff(context.userId);
+    const { confirmRecentPayments } = await import("./orders.server");
+    const { assertRole } = await import("./admin.server");
+    await assertRole(context.userId, ...ROLES);
     return confirmRecentPayments();
   });
 
@@ -64,8 +61,9 @@ export const setStoreOpenFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(z.object({ isOpen: z.boolean() }))
   .handler(async ({ data, context }) => {
-    const { assertStaff, setStoreOpen } = await import("./orders.server");
-    await assertStaff(context.userId);
+    const { setStoreOpen } = await import("./orders.server");
+    const { assertRole } = await import("./admin.server");
+    await assertRole(context.userId, "admin", "cashier");
     await setStoreOpen(data.isOpen);
     return { ok: true };
   });

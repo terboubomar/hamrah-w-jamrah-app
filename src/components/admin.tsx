@@ -47,7 +47,7 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { isToCar, toCsv, toHalalas, type Sale } from "@/lib/admin";
+import { isToCar, riyadh, toCsv, toHalalas, type Role, type Sale } from "@/lib/admin";
 import {
   customersFn,
   dashboardFn,
@@ -64,7 +64,7 @@ import { formatSar } from "@/lib/orders";
 type Menu = Awaited<ReturnType<typeof fullMenuFn>>;
 type Item = Menu["items"][number];
 
-function Status({ error, retry }: { error: unknown; retry: () => void }) {
+export function Status({ error, retry }: { error: unknown; retry: () => void }) {
   return error ? (
     <div role="alert" className="grid justify-items-center gap-3 p-10">
       <p className="font-semibold">تعذّر التحميل. تحقق من الإنترنت.</p>
@@ -77,7 +77,8 @@ function Status({ error, retry }: { error: unknown; retry: () => void }) {
   );
 }
 
-export function MenuTab({ admin }: { admin: boolean }) {
+export function MenuTab({ role }: { role: Role }) {
+  const admin = role === "admin";
   const load = useServerFn(fullMenuFn);
   const menu = useQuery({ queryKey: ["full-menu"], queryFn: () => load() });
   const [search, setSearch] = useState("");
@@ -99,7 +100,8 @@ export function MenuTab({ admin }: { admin: boolean }) {
           className="h-12 bg-card text-base"
         />
         <p className="text-muted-foreground">
-          {out ? `نفد الآن: ${out}. ` : ""}الصنف المتوقف يختفي من التطبيق حتى تعيد تشغيله.
+          {out ? `نفد الآن: ${out}. ` : ""}الصنف المتوقف يختفي من التطبيق
+          {role === "agent" ? "" : " حتى تعيد تشغيله"}.
         </p>
       </div>
       {categories.map((category) => {
@@ -114,6 +116,7 @@ export function MenuTab({ admin }: { admin: boolean }) {
                   key={item.id}
                   item={item}
                   menu={menu.data}
+                  viewOnly={role === "agent"}
                   {...(admin ? { edit: () => setEditing(item) } : {})}
                 />
               ))}
@@ -165,7 +168,17 @@ function CategoryHeader({
   );
 }
 
-function ProductCard({ item, menu, edit }: { item: Item; menu: Menu; edit?: () => void }) {
+function ProductCard({
+  item,
+  menu,
+  viewOnly,
+  edit,
+}: {
+  item: Item;
+  menu: Menu;
+  viewOnly: boolean;
+  edit?: () => void;
+}) {
   const client = useQueryClient();
   const save = useServerFn(setItemAvailableFn);
   const change = useMutation({
@@ -208,6 +221,7 @@ function ProductCard({ item, menu, edit }: { item: Item; menu: Menu; edit?: () =
         <label className="flex min-h-11 items-center gap-2 font-semibold">
           <Switch
             dir="ltr"
+            className={viewOnly ? "hidden" : ""}
             aria-label={`${item.name} متوفر`}
             checked={on}
             disabled={change.isPending}
@@ -353,12 +367,6 @@ function PeriodPicker({ days, pick }: { days: Days; pick: (days: Days) => void }
     </Tabs>
   );
 }
-
-const riyadh = (iso: string, options: Intl.DateTimeFormatOptions) =>
-  new Date(iso).toLocaleString("ar-SA-u-nu-latn-ca-gregory", {
-    timeZone: "Asia/Riyadh",
-    ...options,
-  });
 
 export function DashboardTab() {
   const load = useServerFn(dashboardFn);
@@ -571,7 +579,7 @@ function save(name: string, text: string) {
 // Spaces keep the first zero when Excel opens the file.
 const spaced = (phone: string) => phone.replace(/^(\d{3})(\d{3})(\d+)$/, "$1 $2 $3");
 
-export function OrderLogTab() {
+export function OrderLogTab({ role }: { role: Role }) {
   const load = useServerFn(ordersFn);
   const loadAll = useServerFn(exportOrdersFn);
   const [filter, setFilter] = useState({
@@ -667,15 +675,17 @@ export function OrderLogTab() {
         <section aria-label="نتائج السجل">
           <div className="mb-2 flex min-h-11 items-center justify-between gap-3">
             <p className="tabular-nums text-muted-foreground">عدد الطلبات: {data.total}</p>
-            <Button
-              variant="outline"
-              className="h-11"
-              disabled={download.isPending}
-              onClick={() => download.mutate()}
-            >
-              <Download aria-hidden className="size-4" />
-              {download.isPending ? "جارٍ التجهيز" : "تحميل Excel"}
-            </Button>
+            {role === "admin" && (
+              <Button
+                variant="outline"
+                className="h-11"
+                disabled={download.isPending}
+                onClick={() => download.mutate()}
+              >
+                <Download aria-hidden className="size-4" />
+                {download.isPending ? "جارٍ التجهيز" : "تحميل Excel"}
+              </Button>
+            )}
           </div>
           <ul className="divide-y rounded-xl bg-card">
             {data.orders.map((order) => (

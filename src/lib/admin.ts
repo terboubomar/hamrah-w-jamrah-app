@@ -40,6 +40,21 @@ export function sellable(items: (MenuItem & { is_active: boolean })[]): MenuItem
     .filter((item) => item.options.every((o) => o.choices.length >= o.min));
 }
 
+export const ROLES = ["admin", "cashier", "agent"] as const;
+export type Role = (typeof ROLES)[number];
+
+/** Staff without a written role are cashiers. A role this code does not know gets no access. */
+export function readRole(value: unknown): Role | null {
+  if (value === undefined || value === null) return "cashier";
+  return ROLES.find((role) => role === value) ?? null;
+}
+
+export const riyadh = (iso: string, options: Intl.DateTimeFormatOptions) =>
+  new Date(iso).toLocaleString("ar-SA-u-nu-latn-ca-gregory", {
+    timeZone: "Asia/Riyadh",
+    ...options,
+  });
+
 export type Sale = {
   order_no: number;
   customer_name: string;

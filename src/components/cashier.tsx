@@ -13,8 +13,10 @@ import {
   Store,
   Truck,
   Users,
+  UserCog,
   Utensils,
   VolumeX,
+  type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -28,6 +30,7 @@ import {
   SettingsTab,
   type StoreSettings,
 } from "@/components/admin";
+import { EmployeesTab } from "@/components/employees";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -44,6 +47,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
+import type { Role } from "@/lib/admin";
 import { enableSound, ring } from "@/lib/alarm";
 import {
   checkStaff,
@@ -87,14 +91,15 @@ const columns: { status: OrderStatus; title: string; empty: string }[] = [
 const readyOptions = [10, 15, 20, 30, 45];
 const rejectReasons = ["صنف غير متوفر", "الفرع مزدحم", "الفرع على وشك الإغلاق"];
 
-// The cashier sees the live orders and the products. The rest is for admins.
-const pages = [
-  { value: "home", name: "الرئيسية", icon: LayoutDashboard, admin: true },
-  { value: "orders", name: "الطلبات", icon: ShoppingBag, admin: false },
-  { value: "log", name: "السجل", icon: History, admin: true },
-  { value: "menu", name: "المنتجات", icon: Utensils, admin: false },
-  { value: "customers", name: "العملاء", icon: Users, admin: true },
-  { value: "settings", name: "الإعدادات", icon: Gear, admin: true },
+// Admins see every page. The server checks the role again on each action.
+const pages: { value: string; name: string; icon: LucideIcon; roles: Role[] }[] = [
+  { value: "home", name: "الرئيسية", icon: LayoutDashboard, roles: [] },
+  { value: "orders", name: "الطلبات", icon: ShoppingBag, roles: ["cashier", "agent"] },
+  { value: "log", name: "السجل", icon: History, roles: ["agent"] },
+  { value: "menu", name: "المنتجات", icon: Utensils, roles: ["cashier", "agent"] },
+  { value: "customers", name: "العملاء", icon: Users, roles: [] },
+  { value: "employees", name: "الموظفون", icon: UserCog, roles: [] },
+  { value: "settings", name: "الإعدادات", icon: Gear, roles: [] },
 ];
 
 export function Cashier() {
@@ -196,7 +201,7 @@ function StaffGate({ userId }: { userId: string }) {
     queryKey: ["staff", userId],
     queryFn: () => check(),
   });
-  if (data?.staff) return <Board admin={data.admin} />;
+  if (data?.role) return <Board role={data.role} />;
   if (error)
     return (
       <Message title="تعذّر الاتصال بالخادم">
@@ -205,14 +210,17 @@ function StaffGate({ userId }: { userId: string }) {
     );
   if (!data) return <Message title="جارٍ التحميل" />;
   return (
-    <Message title="هذا الحساب غير مضاف كموظف في الفرع">
+    <Message title="هذا الحساب غير مضاف كموظف">
       <Button onClick={() => void supabase.auth.signOut()}>تسجيل الخروج</Button>
     </Message>
   );
 }
 
-function Board({ admin }: { admin: boolean }) {
-  const shown = pages.filter((p) => admin || !p.admin);
+function Board({ role }: { role: Role }) {
+  const admin = role === "admin";
+  // Call center agents follow the orders. Only the branch answers them.
+  const branch = role !== "agent";
+  const shown = pages.filter((p) => admin || p.roles.includes(role));
   const [page, setPage] = useState(admin ? "home" : "orders");
   const client = useQueryClient();
   const orders = useQuery({
@@ -267,11 +275,11 @@ function Board({ admin }: { admin: boolean }) {
   }, []);
   // Keeps ringing until every new order is answered.
   useEffect(() => {
-    if (!waiting || !sound) return;
+    if (!waiting || !sound || !branch) return;
     ring();
     const timer = setInterval(ring, 4000);
     return () => clearInterval(timer);
-  }, [waiting, sound]);
+  }, [waiting, sound, branch]);
   useEffect(() => {
     document.title = waiting ? `(${waiting}) طلب جديد` : "كاشير حمرة وجمرة";
   }, [waiting]);
@@ -303,7 +311,7 @@ function Board({ admin }: { admin: boolean }) {
             <TabsTrigger
               key={value}
               value={value}
-              className="relative min-h-14 min-w-0 flex-1 flex-col gap-1 px-0 text-xs font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none lg:min-h-11 lg:w-full lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-base"
+              className="relative min-h-14 min-w-0 flex-auto flex-col gap-1 px-0 text-xs font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none lg:min-h-11 lg:w-full lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-base"
             >
               <Icon aria-hidden className="size-5" />
               {name}
@@ -320,7 +328,7 @@ function Board({ admin }: { admin: boolean }) {
         <header className="flex min-h-16 flex-wrap items-center gap-x-4 bg-card px-5 py-2">
           <h1 className="text-xl font-bold">{shown.find((p) => p.value === page)?.name}</h1>
           <div className="ms-auto flex items-center gap-1">
-            <OpenSwitch />
+            <OpenSwitch viewOnly={!branch} />
             <Button
               variant="ghost"
               size="icon"
@@ -333,7 +341,7 @@ function Board({ admin }: { admin: boolean }) {
             </Button>
           </div>
         </header>
-        {!sound && (
+        {branch && !sound && (
           <button
             type="button"
             onClick={() => void enableSound().then(setSound)}
@@ -351,9 +359,7 @@ function Board({ admin }: { admin: boolean }) {
             تعذّر تحديث الطلبات. تحقق من الإنترنت، وسنحاول مجددًا تلقائيًا.
           </p>
         )}
-        {refunds.map((o) => (
-          <RefundAlert key={o.id} order={o} />
-        ))}
+        {branch && refunds.map((o) => <RefundAlert key={o.id} order={o} />)}
         <main className="flex-1 p-5">
           <TabsContent value="orders" className="mt-0 grid gap-5 lg:grid-cols-3">
             {columns.map(({ status, title, empty }) => {
@@ -374,7 +380,7 @@ function Board({ admin }: { admin: boolean }) {
                   ) : (
                     <ul className="space-y-3">
                       {list.map((order) => (
-                        <OrderCard key={order.id} order={order} />
+                        <OrderCard key={order.id} order={order} viewOnly={!branch} />
                       ))}
                     </ul>
                   )}
@@ -382,19 +388,24 @@ function Board({ admin }: { admin: boolean }) {
               );
             })}
           </TabsContent>
+          {(admin || !branch) && (
+            <TabsContent value="log" className="mt-0">
+              <OrderLogTab role={role} />
+            </TabsContent>
+          )}
           <TabsContent value="menu" className="mt-0">
-            <MenuTab admin={admin} />
+            <MenuTab role={role} />
           </TabsContent>
           {admin && (
             <>
               <TabsContent value="home" className="mt-0">
                 <DashboardTab />
               </TabsContent>
-              <TabsContent value="log" className="mt-0">
-                <OrderLogTab />
-              </TabsContent>
               <TabsContent value="customers" className="mt-0">
                 <CustomersTab />
+              </TabsContent>
+              <TabsContent value="employees" className="mt-0">
+                <EmployeesTab />
               </TabsContent>
               <TabsContent value="settings" className="mt-0">
                 <Settings />
@@ -431,7 +442,7 @@ function Settings() {
   );
 }
 
-function OpenSwitch() {
+function OpenSwitch({ viewOnly }: { viewOnly: boolean }) {
   const client = useQueryClient();
   const save = useServerFn(setStoreOpenFn);
   const { data } = useSettings();
@@ -441,6 +452,10 @@ function OpenSwitch() {
     onSettled: () => client.invalidateQueries({ queryKey: ["settings"] }),
   });
   const open = change.isPending ? change.variables : data?.is_open;
+  if (viewOnly)
+    return open === undefined ? null : (
+      <p className="font-semibold">{open ? "الفرع يستقبل الطلبات" : "الفرع أوقف الطلبات"}</p>
+    );
   return (
     <label className="flex min-h-11 items-center gap-3 font-semibold">
       <Switch
@@ -484,7 +499,7 @@ function RefundAlert({ order }: { order: Order }) {
   );
 }
 
-function OrderCard({ order }: { order: Order }) {
+function OrderCard({ order, viewOnly }: { order: Order; viewOnly: boolean }) {
   const client = useQueryClient();
   const move = useServerFn(moveOrderFn);
   const [rejecting, setRejecting] = useState(false);
@@ -558,7 +573,7 @@ function OrderCard({ order }: { order: Order }) {
       </div>
       {order.delivery_address && <Address text={order.delivery_address} />}
 
-      {order.status === "new" && (
+      {!viewOnly && order.status === "new" && (
         <div className="space-y-2">
           <p className="font-semibold">قبول الطلب، ويكون جاهزًا خلال:</p>
           <div className="grid grid-cols-5 gap-2">
@@ -576,7 +591,7 @@ function OrderCard({ order }: { order: Order }) {
           </div>
         </div>
       )}
-      {order.status === "accepted" && (
+      {!viewOnly && order.status === "accepted" && (
         <Button
           className="h-12 w-full text-base"
           disabled={run.isPending}
@@ -585,7 +600,7 @@ function OrderCard({ order }: { order: Order }) {
           الطلب جاهز
         </Button>
       )}
-      {order.status === "ready" && (
+      {!viewOnly && order.status === "ready" && (
         <Button
           className="h-12 w-full text-base"
           disabled={run.isPending}
@@ -594,7 +609,7 @@ function OrderCard({ order }: { order: Order }) {
           {order.fulfilment === "delivery" ? "سُلّم للمندوب" : "استلمه العميل"}
         </Button>
       )}
-      {(order.status === "new" || order.status === "accepted") && (
+      {!viewOnly && (order.status === "new" || order.status === "accepted") && (
         <Button
           variant="ghost"
           className="h-11 w-full text-destructive hover:text-destructive"
