@@ -79,12 +79,11 @@ describe("orderNotice", () => {
     order_no: 1001,
     fulfilment: "pickup" as const,
     status: "accepted" as const,
-    ready_minutes: 20,
     reject_reason: null,
     payment_id: "p",
   };
   it("tells the customer what changed", () => {
-    expect(orderNotice(order)?.body).toContain("20 دقيقة");
+    expect(orderNotice(order)?.body).toContain("1001");
     expect(orderNotice({ ...order, status: "ready" })?.body).toContain("من الفرع");
     expect(orderNotice({ ...order, status: "collected", fulfilment: "delivery" })?.title).toContain(
       "المندوب",

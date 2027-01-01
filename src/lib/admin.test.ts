@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   customersOf,
+  payName,
   periodStart,
   readRole,
   sellable,
+  splitCar,
+  stateName,
   summarise,
   toCsv,
   toHalalas,
@@ -22,6 +25,19 @@ const item = (name: string, is_active: boolean, choices: string[] = []) =>
   }) as unknown as MenuItem & { is_active: boolean };
 
 describe("admin rules", () => {
+  it("names the payment of an order to be paid at the branch", () => {
+    const order = { status: "ready", payment_status: "paid", payment_id: "at_pickup" } as const;
+    expect(payName(order)).toBe("عند الاستلام");
+    expect(payName({ ...order, status: "collected" })).toBe("دُفع في الفرع");
+    expect(stateName({ ...order, status: "rejected" })).toBe("ملغي، لم يُدفع");
+    expect(payName({ ...order, payment_id: "p" })).toBe("إلكتروني");
+  });
+  it("splits the car from the customer's own note", () => {
+    const car = "استلام من السيارة: كامري، لوحة 1";
+    expect(splitCar(`${car}\nبسرعة`)).toEqual({ toCar: car, note: "بسرعة" });
+    expect(splitCar(car)).toEqual({ toCar: car, note: null });
+    expect(splitCar("بسرعة")).toEqual({ toCar: null, note: "بسرعة" });
+  });
   it("starts the branch day at 6:00 in Riyadh", () => {
     // 2:00 after midnight on 2 January still belongs to the evening of the 1st.
     const night = Date.parse("2027-01-02T02:00:00+03:00");

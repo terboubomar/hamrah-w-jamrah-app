@@ -19,12 +19,7 @@ export const moveOrderFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
     z.discriminatedUnion("to", [
-      z.object({
-        to: z.literal("accepted"),
-        id: z.uuid(),
-        readyMinutes: z.number().int().min(1).max(180),
-      }),
-      z.object({ to: z.enum(["ready", "collected"]), id: z.uuid() }),
+      z.object({ to: z.enum(["accepted", "ready", "collected"]), id: z.uuid() }),
       z.object({
         to: z.literal("rejected"),
         id: z.uuid(),

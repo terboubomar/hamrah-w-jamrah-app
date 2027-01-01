@@ -4,12 +4,9 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   Banknote,
   Car,
-  ChevronDown,
-  Clock,
   History,
   LayoutDashboard,
   LogOut,
-  Phone,
   PhoneCall,
   Settings as Gear,
   ShoppingBag,
@@ -21,7 +18,7 @@ import {
   VolumeX,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import logo from "@/assets/logo.svg";
@@ -35,15 +32,7 @@ import {
 } from "@/components/admin";
 import { EmployeesTab } from "@/components/employees";
 import { NewOrder } from "@/components/new-order";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { NextStep, OrderPage } from "@/components/order-page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -51,19 +40,17 @@ import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
-import type { Role } from "@/lib/admin";
+import { splitCar, type Role } from "@/lib/admin";
 import { enableSound, ring } from "@/lib/alarm";
 import {
   checkStaff,
   confirmRecentPaymentsFn,
-  moveOrderFn,
   retryRefundFn,
   setStoreOpenFn,
 } from "@/lib/cashier.functions";
 import {
   formatSar,
   isOwed,
-  TO_CAR,
   type OrderLine,
   type OrderStatus,
   type PaymentStatus,
@@ -78,16 +65,13 @@ type Order = {
   customer_name: string;
   customer_phone: string;
   fulfilment: "pickup" | "delivery";
-  delivery_address: string | null;
   note: string | null;
   items: OrderLine[];
   total: number;
   status: OrderStatus;
   payment_status: PaymentStatus;
   payment_id: string | null;
-  ready_minutes: number | null;
   paid_at: string;
-  accepted_at: string | null;
 };
 
 const states: { status: OrderStatus; name: string; color: string }[] = [
@@ -95,9 +79,6 @@ const states: { status: OrderStatus; name: string; color: string }[] = [
   { status: "accepted", name: "قيد التحضير", color: "bg-muted" },
   { status: "ready", name: "جاهز", color: "bg-foreground text-background" },
 ];
-const readyOptions = [10, 15, 20, 30, 45];
-const rejectReasons = ["صنف غير متوفر", "الفرع مزدحم", "الفرع على وشك الإغلاق"];
-const noShowReasons = ["لم يحضر العميل", "ألغاه العميل"];
 
 // Admins see every page. The server checks the role again on each action.
 const pages: { value: string; name: string; icon: LucideIcon; roles: Role[] }[] = [
@@ -109,6 +90,13 @@ const pages: { value: string; name: string; icon: LucideIcon; roles: Role[] }[] 
   { value: "employees", name: "الموظفون", icon: UserCog, roles: [] },
   { value: "settings", name: "الإعدادات", icon: Gear, roles: [] },
 ];
+
+// The open order lives in the address, so the back button closes it and a reload keeps it.
+const onHash = (run: () => void) => {
+  window.addEventListener("hashchange", run);
+  return () => window.removeEventListener("hashchange", run);
+};
+const openedOrder = () => /^#order=([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 
 export function Cashier() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -229,6 +217,7 @@ function Board({ role }: { role: Role }) {
   // Call center agents follow the orders. Only the branch answers them.
   const branch = role !== "agent";
   const shown = pages.filter((p) => admin || p.roles.includes(role));
+  const opened = useSyncExternalStore(onHash, openedOrder, () => null);
   const [ordering, setOrdering] = useState(false);
   const [page, setPage] = useState(admin ? "home" : "orders");
   const client = useQueryClient();
@@ -238,7 +227,7 @@ function Board({ role }: { role: Role }) {
       const { data, error } = await db
         .from("orders")
         .select(
-          "id, order_no, customer_name, customer_phone, fulfilment, delivery_address, note, items, total, status, payment_status, payment_id, ready_minutes, paid_at, accepted_at",
+          "id, order_no, customer_name, customer_phone, fulfilment, note, items, total, status, payment_status, payment_id, paid_at",
         )
         .or(
           "and(status.in.(new,accepted,ready),payment_status.eq.paid),and(status.eq.rejected,payment_status.in.(paid,refund_failed))",
@@ -304,7 +293,7 @@ function Board({ role }: { role: Role }) {
       }}
       className="min-h-screen lg:flex"
     >
-      <aside className="fixed inset-x-0 bottom-0 z-20 border-t bg-card pb-[env(safe-area-inset-bottom)] lg:sticky lg:top-0 lg:h-screen lg:w-60 lg:shrink-0 lg:border-e lg:border-t-0 lg:p-3">
+      <aside className="print:hidden fixed inset-x-0 bottom-0 z-20 border-t bg-card pb-[env(safe-area-inset-bottom)] lg:sticky lg:top-0 lg:h-screen lg:w-60 lg:shrink-0 lg:border-e lg:border-t-0 lg:p-3">
         <img
           src={logo}
           alt=""
@@ -320,6 +309,7 @@ function Board({ role }: { role: Role }) {
             <TabsTrigger
               key={value}
               value={value}
+              onClick={() => opened && (window.location.hash = "")}
               className="relative min-h-14 min-w-0 flex-auto flex-col gap-1 px-0 text-xs font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none lg:min-h-11 lg:w-full lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-base"
             >
               <Icon aria-hidden className="size-5" />
@@ -334,7 +324,7 @@ function Board({ role }: { role: Role }) {
         </TabsList>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
-        <header className="flex min-h-16 flex-wrap items-center gap-x-4 bg-card px-5 py-2">
+        <header className="print:hidden flex min-h-16 flex-wrap items-center gap-x-4 bg-card px-5 py-2">
           <h1 className="text-xl font-bold">
             {page === "orders" && ordering
               ? "طلب هاتفي"
@@ -358,7 +348,7 @@ function Board({ role }: { role: Role }) {
           <button
             type="button"
             onClick={() => void enableSound().then(setSound)}
-            className="flex min-h-12 items-center justify-center gap-2 bg-primary px-4 py-2 font-bold text-primary-foreground"
+            className="print:hidden flex min-h-12 items-center justify-center gap-2 bg-primary px-4 py-2 font-bold text-primary-foreground"
           >
             <VolumeX aria-hidden className="size-5" />
             الصوت متوقف. اضغط هنا لتشغيل تنبيه الطلبات
@@ -374,46 +364,50 @@ function Board({ role }: { role: Role }) {
         )}
         {branch && refunds.map((o) => <RefundAlert key={o.id} order={o} />)}
         <main className="flex-1 p-5">
-          {/* Stays in place behind the other pages, so a half-typed phone order is not lost. */}
-          <TabsContent value="orders" forceMount className="mt-0 data-[state=inactive]:hidden">
-            {ordering ? (
-              <NewOrder back={() => setOrdering(false)} />
-            ) : (
+          {opened && <OrderPage key={opened} id={opened} viewOnly={!branch} />}
+          {/* Hidden, not removed: the filters and a half-typed order are there on the way back. */}
+          <div hidden={Boolean(opened)}>
+            {/* Stays in place behind the other pages, so a half-typed phone order is not lost. */}
+            <TabsContent value="orders" forceMount className="mt-0 data-[state=inactive]:hidden">
+              {ordering ? (
+                <NewOrder back={() => setOrdering(false)} />
+              ) : (
+                <>
+                  {role !== "cashier" && (
+                    <Button className="mb-4 h-11" onClick={() => setOrdering(true)}>
+                      <PhoneCall aria-hidden className="size-5" />
+                      طلب هاتفي جديد
+                    </Button>
+                  )}
+                  <OrderList orders={orders.data} now={orders.dataUpdatedAt} viewOnly={!branch} />
+                </>
+              )}
+            </TabsContent>
+            {(admin || !branch) && (
+              <TabsContent value="log" className="mt-0">
+                <OrderLogTab role={role} />
+              </TabsContent>
+            )}
+            <TabsContent value="menu" className="mt-0">
+              <MenuTab role={role} />
+            </TabsContent>
+            {admin && (
               <>
-                {role !== "cashier" && (
-                  <Button className="mb-4 h-11" onClick={() => setOrdering(true)}>
-                    <PhoneCall aria-hidden className="size-5" />
-                    طلب هاتفي جديد
-                  </Button>
-                )}
-                <OrderList orders={orders.data} now={orders.dataUpdatedAt} viewOnly={!branch} />
+                <TabsContent value="home" className="mt-0">
+                  <DashboardTab />
+                </TabsContent>
+                <TabsContent value="customers" className="mt-0">
+                  <CustomersTab />
+                </TabsContent>
+                <TabsContent value="employees" className="mt-0">
+                  <EmployeesTab />
+                </TabsContent>
+                <TabsContent value="settings" className="mt-0">
+                  <Settings />
+                </TabsContent>
               </>
             )}
-          </TabsContent>
-          {(admin || !branch) && (
-            <TabsContent value="log" className="mt-0">
-              <OrderLogTab role={role} />
-            </TabsContent>
-          )}
-          <TabsContent value="menu" className="mt-0">
-            <MenuTab role={role} />
-          </TabsContent>
-          {admin && (
-            <>
-              <TabsContent value="home" className="mt-0">
-                <DashboardTab />
-              </TabsContent>
-              <TabsContent value="customers" className="mt-0">
-                <CustomersTab />
-              </TabsContent>
-              <TabsContent value="employees" className="mt-0">
-                <EmployeesTab />
-              </TabsContent>
-              <TabsContent value="settings" className="mt-0">
-                <Settings />
-              </TabsContent>
-            </>
-          )}
+          </div>
         </main>
       </div>
     </Tabs>
@@ -484,7 +478,7 @@ function RefundAlert({ order }: { order: Order }) {
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center gap-3 bg-destructive px-5 py-3 text-destructive-foreground"
+      className="print:hidden flex flex-wrap items-center gap-3 bg-destructive px-5 py-3 text-destructive-foreground"
     >
       <p className="font-semibold">
         الطلب {order.order_no} مرفوض ولم يُعَد مبلغه ({formatSar(order.total)} ر.س) للعميل بعد.
@@ -564,257 +558,68 @@ const span = (minutes: number) =>
   minutes < 60 ? `${minutes} د` : `${Math.floor(minutes / 60)} س ${minutes % 60} د`;
 
 function OrderRow({ order, now, viewOnly }: { order: Order; now: number; viewOnly: boolean }) {
-  const client = useQueryClient();
-  const move = useServerFn(moveOrderFn);
-  const [rejecting, setRejecting] = useState(false);
-  // A new order opens by itself, because the branch has to answer it.
-  const [toggled, setToggled] = useState<boolean | null>(null);
-  const open = toggled ?? (order.status === "new" && !viewOnly);
-  const run = useMutation({
-    mutationFn: (data: Parameters<typeof move>[0]["data"]) => move({ data }),
-    onSuccess: (result, data) => {
-      if (data.to !== "rejected") return;
-      if (owed) toast.success(`أُلغي الطلب ${order.order_no}. لم يُدفع شيء.`);
-      else if (result.refunded) toast.success(`رُفض الطلب ${order.order_no} وأُعيد المبلغ.`);
-      else toast.error(`رُفض الطلب ${order.order_no}، لكن الاسترداد لم يكتمل.`);
-    },
-    onError: () => toast.error("لم يُحفظ التغيير. ربما حدّثه جهاز آخر."),
-    onSettled: () => client.invalidateQueries({ queryKey: ["orders"] }),
-  });
   const time = new Date(order.paid_at).toLocaleTimeString("ar-SA-u-nu-latn", {
     hour: "numeric",
     minute: "2-digit",
   });
-  const late =
-    order.status === "accepted" && order.accepted_at && order.ready_minutes
-      ? minutesSince(order.accepted_at, now) - order.ready_minutes
-      : 0;
-  // The app starts the note with this line when the order goes out to a car.
-  const [first = "", ...rest] = order.note?.split("\n") ?? [];
-  const toCar = first.startsWith(TO_CAR) ? first : null;
-  const note = toCar ? rest.join("\n") : order.note;
-  const owed = isOwed(order);
+  const { toCar, note } = splitCar(order.note);
   const DeliveryIcon = order.fulfilment === "delivery" ? Truck : Store;
   const state = states.find((s) => s.status === order.status);
 
   return (
-    <li>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={`الطلب ${order.order_no}، ${state?.name}، ${order.customer_name}`}
-          onClick={() => setToggled(!open)}
-          className="flex min-h-11 min-w-0 flex-1 basis-72 items-start gap-3 rounded-md text-start"
-        >
-          <ChevronDown
-            aria-hidden
-            className={`mt-1.5 size-5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-          />
-          <span className="min-w-0 flex-1 space-y-1">
-            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-xl font-bold tabular-nums">{order.order_no}</span>
-              <span className={`rounded-md px-2 py-0.5 text-sm font-semibold ${state?.color}`}>
-                {state?.name}
-              </span>
-              <span className="font-semibold">{order.customer_name}</span>
-              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                <DeliveryIcon aria-hidden className="size-4" />
-                {order.fulfilment === "delivery" ? "توصيل" : "استلام"}
-              </span>
-              <span className="tabular-nums text-muted-foreground">
-                {time}، منذ {span(minutesSince(order.paid_at, now))}
-              </span>
-              {late > 0 && (
-                <span className="inline-flex items-center gap-1 font-bold tabular-nums text-destructive">
-                  <Clock aria-hidden className="size-4" />
-                  متأخر {span(late)}
-                </span>
-              )}
-            </span>
-            {/* Closed rows still tell the kitchen everything about the food. */}
-            {!open && (
-              <span className="block">
-                {order.items.map((line, i) => {
-                  const extra = [...line.choices, line.note].filter(Boolean).join("، ");
-                  return (
-                    <span key={i}>
-                      {i > 0 && "، "}
-                      {line.quantity}× {line.name}
-                      {extra && <span className="text-muted-foreground"> ({extra})</span>}
-                    </span>
-                  );
-                })}
-              </span>
-            )}
-            {!open && note && <span className="block font-semibold">ملاحظة: {note}</span>}
-            {!open && toCar && (
-              <span className="flex items-center gap-2 font-bold text-primary">
-                <Car aria-hidden className="size-5 shrink-0" />
-                {toCar}
-              </span>
-            )}
+    <li className="relative flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-muted/50">
+      {/* The link covers the whole row. Only the button sits above it. */}
+      <a
+        href={`#order=${order.id}`}
+        aria-label={`الطلب ${order.order_no}، ${state?.name}، ${order.customer_name}`}
+        className="min-h-11 min-w-0 flex-1 basis-72 space-y-1 rounded-md after:absolute after:inset-0"
+      >
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="text-xl font-bold tabular-nums">{order.order_no}</span>
+          <span className={`rounded-md px-2 py-0.5 text-sm font-semibold ${state?.color}`}>
+            {state?.name}
           </span>
-        </button>
-        <span className="ms-8 tabular-nums sm:ms-0">
-          <span className="block text-lg font-bold">{formatSar(order.total)} ر.س</span>
-          {owed ? (
-            <span className="flex items-center gap-1.5 font-bold text-destructive">
-              <Banknote aria-hidden className="size-4" />
-              لم يُدفع
-            </span>
-          ) : (
-            <span className="text-muted-foreground">مدفوع</span>
-          )}
+          <span className="font-semibold">{order.customer_name}</span>
+          <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+            <DeliveryIcon aria-hidden className="size-4" />
+            {order.fulfilment === "delivery" ? "توصيل" : "استلام"}
+          </span>
+          <span className="tabular-nums text-muted-foreground">
+            {time}، منذ {span(minutesSince(order.paid_at, now))}
+          </span>
         </span>
-        {!viewOnly && order.status === "accepted" && (
-          <Button
-            className="ms-auto h-12 min-w-36 text-base"
-            disabled={run.isPending}
-            onClick={() => run.mutate({ to: "ready", id: order.id })}
-          >
-            الطلب جاهز
-          </Button>
+        <span className="block">
+          {order.items.map((line, i) => {
+            const extra = [...line.choices, line.note].filter(Boolean).join("، ");
+            return (
+              <span key={i}>
+                {i > 0 && "، "}
+                {line.quantity}× {line.name}
+                {extra && <span className="text-muted-foreground"> ({extra})</span>}
+              </span>
+            );
+          })}
+        </span>
+        {note && <span className="block font-semibold">ملاحظة: {note}</span>}
+        {toCar && (
+          <span className="flex items-center gap-2 font-bold text-primary">
+            <Car aria-hidden className="size-5 shrink-0" />
+            {toCar}
+          </span>
         )}
-        {!viewOnly && order.status === "ready" && (
-          <Button
-            className="ms-auto h-12 min-w-36 text-base"
-            disabled={run.isPending}
-            onClick={() => run.mutate({ to: "collected", id: order.id })}
-          >
-            {order.fulfilment === "delivery"
-              ? "سُلّم للمندوب"
-              : owed
-                ? `استلمه ودفع ${formatSar(order.total)} ر.س`
-                : "استلمه العميل"}
-          </Button>
+      </a>
+      <span className="tabular-nums">
+        <span className="block text-lg font-bold">{formatSar(order.total)} ر.س</span>
+        {isOwed(order) ? (
+          <span className="flex items-center gap-1.5 font-bold text-destructive">
+            <Banknote aria-hidden className="size-4" />
+            لم يُدفع
+          </span>
+        ) : (
+          <span className="text-muted-foreground">مدفوع</span>
         )}
-      </div>
-
-      {open && (
-        <div className="space-y-3 px-4 pb-4 sm:ps-12">
-          <ul className="space-y-1.5 text-lg">
-            {order.items.map((line, i) => (
-              <li key={i} className="flex gap-2">
-                <span className="font-bold tabular-nums text-primary">{line.quantity}×</span>
-                <span>
-                  {line.name}
-                  {line.choices.length > 0 && (
-                    <span className="block text-base text-muted-foreground">
-                      {line.choices.join("، ")}
-                    </span>
-                  )}
-                  {line.note && (
-                    <span className="mt-1 block rounded-md bg-muted px-2 py-1 text-base font-semibold">
-                      ملاحظة: {line.note}
-                    </span>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {toCar && (
-            <p className="flex items-center gap-2 rounded-lg bg-primary p-3 text-lg font-bold text-primary-foreground">
-              <Car aria-hidden className="size-6 shrink-0" />
-              {toCar}
-            </p>
-          )}
-          {note && <p className="rounded-lg bg-muted p-3 font-semibold">ملاحظة: {note}</p>}
-          {owed && (
-            <p className="flex items-center gap-2 rounded-lg bg-foreground p-3 text-lg font-bold tabular-nums text-background">
-              <Banknote aria-hidden className="size-6 shrink-0" />
-              لم يُدفع. حصّل {formatSar(order.total)} ر.س عند الاستلام
-            </p>
-          )}
-          {order.delivery_address && <Address text={order.delivery_address} />}
-          {!viewOnly && order.status === "new" && (
-            <div className="space-y-2">
-              <p className="font-semibold">قبول الطلب، ويكون جاهزًا خلال:</p>
-              <div className="grid max-w-md grid-cols-5 gap-2">
-                {readyOptions.map((minutes) => (
-                  <Button
-                    key={minutes}
-                    className="h-12 px-1 text-base"
-                    disabled={run.isPending}
-                    aria-label={`قبول، جاهز خلال ${minutes} دقيقة`}
-                    onClick={() =>
-                      run.mutate({ to: "accepted", id: order.id, readyMinutes: minutes })
-                    }
-                  >
-                    {minutes} د
-                  </Button>
-                ))}
-              </div>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-x-4">
-            <a
-              href={`tel:${order.customer_phone}`}
-              className="inline-flex min-h-11 items-center gap-1.5 underline"
-            >
-              <Phone aria-hidden className="size-4" />
-              <span dir="ltr">{order.customer_phone}</span>
-            </a>
-            {!viewOnly && (order.status !== "ready" || owed) && (
-              <Button
-                variant="ghost"
-                className="h-11 text-destructive hover:text-destructive"
-                disabled={run.isPending}
-                onClick={() => setRejecting(true)}
-              >
-                {order.status === "ready" ? "إلغاء الطلب" : "رفض الطلب"}
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-
-      <AlertDialog open={rejecting} onOpenChange={setRejecting}>
-        <AlertDialogContent dir="rtl">
-          <AlertDialogHeader className="sm:text-start">
-            <AlertDialogTitle>
-              {order.status === "ready" ? "إلغاء" : "رفض"} الطلب {order.order_no}؟
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {owed ? "لم يدفع العميل شيئًا." : `سيُعاد ${formatSar(order.total)} ر.س للعميل.`} لا
-              يمكن التراجع. اختر السبب:
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <div className="grid gap-2">
-            {(order.status === "ready" ? noShowReasons : rejectReasons).map((reason) => (
-              <Button
-                key={reason}
-                variant="outline"
-                className="h-12"
-                onClick={() => {
-                  setRejecting(false);
-                  run.mutate({ to: "rejected", id: order.id, reason });
-                }}
-              >
-                {reason}
-              </Button>
-            ))}
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="h-11">إبقاء الطلب</AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      </span>
+      {!viewOnly && <NextStep order={order} className="relative ms-auto" />}
     </li>
-  );
-}
-
-/** The words of the address, then a link to the pin when the customer shared their location. */
-function Address({ text }: { text: string }) {
-  const [words, pin] = text.split(/\n(?=https:\/\/maps\.google\.com\/\?q=[-\d.,]+$)/);
-  return (
-    <p>
-      {words}{" "}
-      {pin && (
-        <a href={pin} target="_blank" rel="noreferrer" className="font-bold text-primary underline">
-          الموقع على الخريطة
-        </a>
-      )}
-    </p>
   );
 }

@@ -51,7 +51,6 @@ export type OrderRow = {
   invoice_id: string | null;
   invoice_url: string | null;
   payment_id: string | null;
-  ready_minutes: number | null;
   reject_reason: string | null;
   created_at: string;
   paid_at: string | null;
@@ -278,7 +277,6 @@ function customerView(order: OrderRow, expired: boolean) {
     items: order.items,
     deliveryFee: order.delivery_fee,
     total: order.total,
-    readyMinutes: order.ready_minutes,
     rejectReason: order.reject_reason,
     times: {
       new: order.paid_at,
@@ -377,12 +375,11 @@ async function refund(order: OrderRow) {
 export async function moveOrder(input: {
   id: string;
   to: Exclude<OrderStatus, "new">;
-  readyMinutes?: number;
   reason?: string;
 }) {
   const now = new Date().toISOString();
   const changes = {
-    accepted: { accepted_at: now, ready_minutes: input.readyMinutes ?? null },
+    accepted: { accepted_at: now },
     ready: { ready_at: now },
     collected: { closed_at: now },
     rejected: { closed_at: now, reject_reason: input.reason ?? null },

@@ -146,23 +146,14 @@ export const steps = (o: CustomerOrder) => {
 /** How many of the four steps are behind the customer, minus one. -1 before payment and after a refusal. */
 export const reached = (o: CustomerOrder) => (o.paymentStatus === "pending" ? -1 : { new: 0, accepted: 1, ready: 2, collected: 3, rejected: -1 }[o.status]);
 
-/** When the kitchen expects to finish, from the minutes the cashier chose. Null when unknown or already past. */
-export function readyAt(o: CustomerOrder) {
-  if (o.status !== "accepted" || !o.readyMinutes || !o.times?.accepted) return null;
-  const at = Date.parse(o.times.accepted) + o.readyMinutes * 60_000;
-  return at > Date.now() ? at : null;
-}
-
 export function describe(o: CustomerOrder): { title: string; detail?: string } {
   if (o.paymentExpired) return { title: "انتهت مهلة الدفع", detail: "لم يُخصم أي مبلغ." };
   if (o.paymentStatus === "pending") return { title: "بانتظار الدفع", detail: "يصل طلبك للفرع بعد إتمام الدفع." };
   switch (o.status) {
     case "new":
       return { title: "وصل طلبك للفرع", detail: "بانتظار تأكيد الفرع." };
-    case "accepted": {
-      const at = readyAt(o);
-      return { title: "طلبك قيد التحضير", detail: at ? `يجهز الساعة ${clock(at)} تقريبًا.` : o.readyMinutes ? "اقترب موعد جاهزيته." : "نخبرك فور جاهزيته." };
-    }
+    case "accepted":
+      return { title: "طلبك قيد التحضير", detail: "نخبرك فور جاهزيته." };
     case "ready":
       return o.fulfilment === "delivery" ? { title: "طلبك جاهز", detail: "بانتظار المندوب." } : { title: "طلبك جاهز", detail: `أعطِ الكاشير رقم الطلب ${o.orderNo}${o.payAtPickup ? " وادفع عند الاستلام" : ""}.` };
     case "collected":

@@ -47,7 +47,17 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { isToCar, riyadh, toCsv, toHalalas, type Role, type Sale } from "@/lib/admin";
+import {
+  orderTypes,
+  payName,
+  riyadh,
+  stateName,
+  toCsv,
+  toHalalas,
+  typeName,
+  type Role,
+  type Sale,
+} from "@/lib/admin";
 import {
   customersFn,
   dashboardFn,
@@ -532,12 +542,7 @@ function DailyChart({ daily }: { daily: Daily }) {
 }
 
 const states = { all: "كل الحالات", open: "نشط", collected: "مكتمل", rejected: "مرفوض" };
-const types = {
-  all: "كل أنواع الطلبات",
-  pickup: "استلام من الفرع",
-  car: "استلام من السيارة",
-  delivery: "توصيل",
-};
+const types = { all: "كل أنواع الطلبات", ...orderTypes };
 
 function Filter<T extends string>({
   label,
@@ -603,12 +608,23 @@ export function OrderLogTab({ role }: { role: Role }) {
       save(
         "orders.csv",
         toCsv([
-          ["رقم الطلب", "الوقت", "الحالة", "النوع", "العميل", "الجوال", "الأصناف", "المبلغ (ر.س)"],
+          [
+            "رقم الطلب",
+            "الوقت",
+            "الحالة",
+            "الدفع",
+            "النوع",
+            "العميل",
+            "الجوال",
+            "الأصناف",
+            "المبلغ (ر.س)",
+          ],
           ...orders.map((o) => [
             o.order_no,
             riyadh(o.paid_at, { dateStyle: "short", timeStyle: "short" }),
-            state(o),
-            type(o),
+            stateName(o),
+            payName(o),
+            typeName(o),
             o.customer_name,
             spaced(o.customer_phone),
             o.items.map((l) => `${l.quantity}× ${[l.name, ...l.choices].join("، ")}`).join(" | "),
@@ -721,63 +737,35 @@ export function OrderLogTab({ role }: { role: Role }) {
   );
 }
 
-function state(order: Sale) {
-  const atPickup = order.payment_id === AT_PICKUP;
-  if (order.status === "rejected" && atPickup) return "ملغي، لم يُدفع";
-  if (order.status === "rejected")
-    return order.payment_status === "refunded" ? "مرفوض، أُعيد المبلغ" : "مرفوض، لم يُعَد المبلغ";
-  const now = { new: "جديد", accepted: "قيد التحضير", ready: "جاهز", collected: "مكتمل" }[
-    order.status
-  ];
-  if (!atPickup) return now;
-  return `${now}، ${order.status === "collected" ? "دُفع في الفرع" : "الدفع عند الاستلام"}`;
-}
-
-const type = (order: Sale) =>
-  types[order.fulfilment === "delivery" ? "delivery" : isToCar(order) ? "car" : "pickup"];
-
 function PastOrder({ order }: { order: Sale }) {
   return (
     <li>
-      <details>
-        <summary className="flex min-h-14 cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-          <span className="font-bold tabular-nums">{order.order_no}</span>
-          <span
-            className={`rounded-md bg-muted px-2 py-0.5 text-sm font-semibold ${
-              order.status === "rejected" ? "text-destructive" : ""
-            }`}
-          >
-            {state(order)}
-          </span>
-          <span className="ms-auto font-bold tabular-nums sm:order-last sm:ms-0 sm:w-28 sm:text-end">
-            {formatSar(order.total)} ر.س
-          </span>
-          <span className="w-full text-muted-foreground sm:ms-auto sm:w-auto">
-            {type(order)}،{" "}
-            {riyadh(order.paid_at, {
-              day: "numeric",
-              month: "long",
-              hour: "numeric",
-              minute: "2-digit",
-            })}
-          </span>
-        </summary>
-        <div className="space-y-2 px-4 pb-4">
-          <ul>
-            {order.items.map((line, i) => (
-              <li key={i}>
-                {line.quantity}× {[line.name, ...line.choices].join("، ")}
-                {line.note && <span className="text-muted-foreground"> ({line.note})</span>}
-              </li>
-            ))}
-          </ul>
-          {order.note && <p className="whitespace-pre-line">ملاحظة: {order.note}</p>}
-          <p className="flex flex-wrap items-center gap-x-4">
-            {order.customer_name}
-            <PhoneLink phone={order.customer_phone} />
-          </p>
-        </div>
-      </details>
+      <a
+        href={`#order=${order.id}`}
+        className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 transition-colors hover:bg-muted/50"
+      >
+        <span className="font-bold tabular-nums">{order.order_no}</span>
+        <span
+          className={`rounded-md bg-muted px-2 py-0.5 text-sm font-semibold ${
+            order.status === "rejected" ? "text-destructive" : ""
+          }`}
+        >
+          {stateName(order)}
+        </span>
+        <span>{order.customer_name}</span>
+        <span className="ms-auto font-bold tabular-nums sm:order-last sm:ms-0 sm:w-28 sm:text-end">
+          {formatSar(order.total)} ر.س
+        </span>
+        <span className="w-full text-muted-foreground sm:ms-auto sm:w-auto">
+          {typeName(order)}،{" "}
+          {riyadh(order.paid_at, {
+            day: "numeric",
+            month: "long",
+            hour: "numeric",
+            minute: "2-digit",
+          })}
+        </span>
+      </a>
     </li>
   );
 }

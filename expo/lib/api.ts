@@ -39,7 +39,6 @@ export type CustomerOrder = {
   items: { item_id?: string; name: string; quantity: number; choices: string[]; note?: string; total: number }[];
   deliveryFee: number;
   total: number;
-  readyMinutes: number | null;
   rejectReason: string | null;
   /** When each step happened. */
   times?: Record<"new" | "accepted" | "ready" | "collected", string | null>;

@@ -13,7 +13,7 @@ import { Screen } from "@/components/screen";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { getOrder, type CustomerOrder } from "@/lib/api";
-import { clock, day, describe, isFinished, reached, readyAt, steps } from "@/lib/orders";
+import { clock, day, describe, isFinished, reached, steps } from "@/lib/orders";
 import { useOrderUpdates } from "@/lib/push";
 import { clearCart, sar, sawOrder, useStore } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
@@ -117,7 +117,6 @@ export default function OrderScreen() {
   const { title, detail } = describe(order);
   const delivery = order.fulfilment === "delivery";
   const at = reached(order);
-  const due = readyAt(order);
   const toCar = Boolean(saved?.toCar) && (at === 1 || at === 2);
   const over = order.status === "collected" || order.status === "rejected";
 
@@ -162,12 +161,7 @@ export default function OrderScreen() {
           {at >= 0 ? <OrderGrill cooking={at === 1} /> : null}
           <View accessibilityLiveRegion="polite" className="gap-1">
             <Text className="text-3xl font-bold leading-[44px]">{title}</Text>
-            {due ? (
-              <View accessible accessibilityLabel={detail}>
-                <Text className="text-muted-foreground">يجهز تقريبًا الساعة</Text>
-                <Text className="self-start text-5xl font-bold leading-[68px] text-primary">{clock(due)}</Text>
-              </View>
-            ) : detail ? (
+            {detail ? (
               <Text className={at === 1 ? "text-lg" : ""}>{detail}</Text>
             ) : null}
           </View>

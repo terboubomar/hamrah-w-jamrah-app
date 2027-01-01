@@ -1,4 +1,5 @@
 import {
+  AT_PICKUP,
   TO_CAR,
   isOwed,
   latinDigits,
@@ -55,6 +56,7 @@ export const riyadh = (iso: string, options: Intl.DateTimeFormatOptions) =>
   });
 
 export type Sale = {
+  id: string;
   order_no: number;
   customer_name: string;
   customer_phone: string;
@@ -69,6 +71,39 @@ export type Sale = {
 };
 
 export const isToCar = (order: Pick<Sale, "note">) => Boolean(order.note?.startsWith(TO_CAR));
+
+/** The app starts the note with a line about the car when the branch brings the order out. */
+export function splitCar(note: string | null) {
+  const [first = "", ...rest] = note?.split("\n") ?? [];
+  return first.startsWith(TO_CAR)
+    ? { toCar: first, note: rest.join("\n") || null }
+    : { toCar: null, note };
+}
+
+type Paid = Pick<Sale, "status" | "payment_status" | "payment_id">;
+
+export function stateName(order: Paid) {
+  const atPickup = order.payment_id === AT_PICKUP;
+  if (order.status === "rejected" && atPickup) return "ملغي، لم يُدفع";
+  if (order.status === "rejected")
+    return order.payment_status === "refunded" ? "مرفوض، أُعيد المبلغ" : "مرفوض، لم يُعَد المبلغ";
+  return { new: "جديد", accepted: "قيد التحضير", ready: "جاهز", collected: "مكتمل" }[order.status];
+}
+
+export function payName(order: Paid) {
+  if (order.payment_status === "pending") return "بانتظار الدفع";
+  if (order.payment_id !== AT_PICKUP) return "إلكتروني";
+  if (order.status === "rejected") return "لم يُدفع";
+  return order.status === "collected" ? "دُفع في الفرع" : "عند الاستلام";
+}
+
+export const orderTypes = {
+  pickup: "استلام من الفرع",
+  car: "استلام من السيارة",
+  delivery: "توصيل",
+};
+export const typeName = (order: Pick<Sale, "fulfilment" | "note">) =>
+  orderTypes[order.fulfilment === "delivery" ? "delivery" : isToCar(order) ? "car" : "pickup"];
 
 /** An order to be paid at the branch becomes a sale when the customer collects it. */
 const isSale = (o: Pick<Sale, "status" | "payment_id">) => o.status !== "rejected" && !isOwed(o);

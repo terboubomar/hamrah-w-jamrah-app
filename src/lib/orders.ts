@@ -195,7 +195,6 @@ export function orderNotice(order: {
   order_no: number;
   fulfilment: "pickup" | "delivery";
   status: OrderStatus;
-  ready_minutes: number | null;
   reject_reason: string | null;
   payment_id: string | null;
 }): { title: string; body: string } | null {
@@ -205,9 +204,7 @@ export function orderNotice(order: {
     case "accepted":
       return {
         title: "طلبك قيد التحضير",
-        body: order.ready_minutes
-          ? `${number} يجهز خلال ${order.ready_minutes} دقيقة تقريبًا.`
-          : `بدأنا تحضير ${number}.`,
+        body: `بدأنا تحضير ${number}.`,
       };
     case "ready":
       return delivery ? null : { title: "طلبك جاهز", body: `استلم ${number} من الفرع.` };
