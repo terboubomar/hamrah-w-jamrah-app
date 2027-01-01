@@ -46,13 +46,13 @@ export function paidPage(order: PaidPageOrder | null, token = ""): string {
 ${waiting ? '<meta http-equiv="refresh" content="6">' : ""}<title>${title} | حمرة وجمرة</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap">
 <style>
-:root{--ground:#F6F1ED;--card:#fff;--ink:#3A3A3A;--soft:#6A6462;--line:#E6DDD6;--red:#BE1E2D;--link:#BE1E2D;color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--ground:#1C1A19;--card:#2B2827;--ink:#F6F1ED;--soft:#BDB4AF;--line:#423D3B;--link:#FF8A92}}
+:root{--ground:#fff;--card:#F2F2F7;--ink:#1C1C1E;--soft:#636366;--line:#DCDCE1;--red:#BE1E2D;--link:#BE1E2D;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--ground:#000;--card:#1C1C1E;--ink:#fff;--soft:#AEAEB2;--line:#38383A;--link:#FF8A92}}
 *{box-sizing:border-box;margin:0}
 body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 20px;background:var(--ground);color:var(--ink);font:400 17px/1.7 Cairo,system-ui,sans-serif;text-align:center}
 main{width:100%;max-width:400px}
 .logo{width:72px;height:72px;border-radius:18px;display:block;margin:0 auto 28px}
-.mark{width:72px;height:72px;display:block;margin:0 auto 16px;border-radius:50%;background:${paid ? "var(--red)" : "#5A5452"}}
+.mark{width:72px;height:72px;display:block;margin:0 auto 16px;border-radius:50%;background:${paid ? "var(--red)" : "#636366"}}
 .mark path{fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:48}
 h1{font-size:28px;line-height:1.4;text-wrap:balance}
 p{color:var(--soft);margin-top:6px;text-wrap:pretty}

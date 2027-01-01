@@ -62,7 +62,7 @@ export default function PinScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="flex-row items-center bg-card px-2" style={{ paddingTop: insets.top, minHeight: insets.top + 56 }}>
+      <View className="flex-row items-center border-b border-border bg-background px-2" style={{ paddingTop: insets.top, minHeight: insets.top + 56 }}>
         <BackButton />
         <Text accessibilityRole="header" variant="subtitle" className="flex-1 font-bold">
           أين نوصّل طلبك؟
@@ -91,7 +91,7 @@ export default function PinScreen() {
           accessibilityLabel="استخدم موقعي الحالي"
           disabled={finding}
           onPress={() => void find(true)}
-          className="absolute start-4 top-4 min-h-[48px] flex-row items-center gap-2 rounded-full bg-card px-4 active:opacity-70"
+          className="absolute start-4 top-4 min-h-[48px] flex-row items-center gap-2 rounded-full bg-background px-4 active:opacity-70"
         >
           {finding ? <ActivityIndicator size="small" color={c.primary} /> : <Icon name="location.fill" size={20} color={c.primary} />}
           <Text className="font-bold">{finding ? "جارٍ تحديد موقعك" : "موقعي الحالي"}</Text>

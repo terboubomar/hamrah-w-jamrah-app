@@ -43,17 +43,17 @@ function Card({ id, item, choiceIds, choiceNames, wide }: Omit<Pick, "key"> & { 
         impact();
         addToCart(item, choiceIds, 1);
       }}
-      className={`overflow-hidden rounded-card bg-card active:opacity-80 ${wide ? "w-72" : "w-40"}`}
+      className={`active:opacity-80 ${wide ? "w-72" : "w-40"}`}
     >
       <View>
-        {item.image_url ? <Image source={item.image_url} style={{ width: "100%", height: wide ? 150 : 108 }} contentFit="cover" transition={150} /> : <View className="h-14" />}
+        {item.image_url ? <Image source={item.image_url} style={{ width: "100%", height: wide ? 172 : 120, borderRadius: 18, borderWidth: 1, borderColor: c.border }} contentFit="cover" transition={150} /> : <View className="h-14" />}
         {wide ? null : (
-          <View className={`absolute bottom-2 end-2 h-10 w-10 items-center justify-center rounded-full ${inCart ? "bg-primary" : "bg-muted"}`}>
+          <View className={`absolute bottom-2 end-2 h-10 w-10 items-center justify-center rounded-full ${inCart ? "bg-primary" : "border border-border bg-background"}`}>
             {inCart ? <Text className="font-bold text-primary-foreground">{inCart}</Text> : <Icon name="plus" size={22} color={c.primary} />}
           </View>
         )}
       </View>
-      <View className={`flex-1 gap-0.5 ${wide ? "p-inset" : "p-3"}`}>
+      <View className={`flex-1 gap-0.5 pt-2`}>
         <Text className={`font-bold ${wide ? "text-lg" : ""}`} numberOfLines={2}>
           {item.name}
         </Text>

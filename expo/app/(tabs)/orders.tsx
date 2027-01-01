@@ -35,7 +35,7 @@ export default function OrdersScreen() {
       contentContainerStyle={{ ...readable, flexGrow: 1, padding: 20, paddingTop: insets.top + 20, gap: 28 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={c.primary} />}
     >
-      <Text accessibilityRole="header" className="text-3xl font-bold leading-[44px]">
+      <Text accessibilityRole="header" className="text-3xl font-bold">
         طلباتي
       </Text>
       {active.length ? (

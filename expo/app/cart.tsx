@@ -125,7 +125,7 @@ export default function CartScreen() {
           <Text className="font-semibold">{`غير متوفر الآن ولم نضفه: ${missing}`}</Text>
         </View>
       ) : null}
-      <View className="overflow-hidden rounded-card bg-card">
+      <View>
         {cart.map((line) => (
           <Line key={line.key} line={line} image={menu?.items.find((i) => i.id === line.itemId)?.image_url} />
         ))}
@@ -201,7 +201,7 @@ export default function CartScreen() {
 function Line({ line, image }: { line: CartLine; image?: string | null }) {
   const router = useRouter();
   return (
-    <View className="gap-2 border-b border-border p-inset">
+    <View className="gap-2 border-b border-border py-4">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`تعديل ${[line.name, ...line.choiceNames, ...(line.note ? [`ملاحظة ${line.note}`] : [])].join("، ")}`}

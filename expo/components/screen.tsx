@@ -20,10 +20,11 @@ export function Screen({ title, children, footer, onBack }: { title: string; chi
       <View className="flex-row items-center px-2" style={{ minHeight: 56 }}>
         <BackButton onPress={onBack} />
         {title ? (
-          <Text accessibilityRole="header" variant="subtitle" numberOfLines={1} className="flex-1 font-bold">
+          <Text accessibilityRole="header" variant="subtitle" numberOfLines={1} className="flex-1 text-center text-base font-bold">
             {title}
           </Text>
         ) : null}
+        {title ? <View className="w-12" /> : null}
       </View>
       <ScrollView
         className="flex-1"
@@ -40,7 +41,7 @@ export function Screen({ title, children, footer, onBack }: { title: string; chi
 export function BottomBar({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   return (
-    <View className="border-t border-border bg-card px-margin pt-3" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
+    <View className="border-t border-border bg-background px-margin pt-3" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
       <View style={readable}>{children}</View>
     </View>
   );

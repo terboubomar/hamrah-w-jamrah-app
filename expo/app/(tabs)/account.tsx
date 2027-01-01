@@ -38,7 +38,7 @@ export default function AccountScreen() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ ...readable, padding: 20, paddingTop: insets.top + 20, gap: 28 }}>
         {member ? (
           <>
-            <Text accessibilityRole="header" className="text-3xl font-bold leading-[44px]">
+            <Text accessibilityRole="header" className="text-3xl font-bold">
               {firstName ? `أهلًا، ${firstName}` : "حسابي"}
             </Text>
 
@@ -71,7 +71,7 @@ export default function AccountScreen() {
                     accessibilityLabel="إشعارات العروض والأخبار"
                     value={offers}
                     onValueChange={(on) => void setOffers(on).then((done) => setRefused(!done))}
-                    trackColor={{ true: c.primary }}
+                    trackColor={{ true: c.primary, false: c.mutedForeground }}
                     {...(Platform.OS === "web" ? { activeThumbColor: "#FFFFFF" } : null)}
                   />
                 </View>

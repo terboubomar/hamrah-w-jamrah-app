@@ -3,40 +3,40 @@
 @tailwind utilities;
 
 /* RGB channels so tailwind.config.ts can add alpha; lib/theme.ts mirrors them as hex. Hamrah w Jamrah brand:
-   red #BE1E2D, charcoal #3A3A3A, cream #F6F1ED. */
+   red #BE1E2D, charcoal #3A3A3A. Surfaces and greys follow Apple's system colours. */
 @layer base {
   :root {
-    --background: 246 241 237;
-    --foreground: 58 58 58;
-    --card: 255 255 255;
-    --card-foreground: 58 58 58;
+    --background: 255 255 255;
+    --foreground: 28 28 30;
+    --card: 242 242 247;
+    --card-foreground: 28 28 30;
     --primary: 190 30 45;
     --primary-foreground: 255 255 255;
-    --secondary: 236 228 221;
-    --secondary-foreground: 58 58 58;
-    --muted: 236 228 221;
-    --muted-foreground: 102 95 90;
+    --secondary: 229 229 234;
+    --secondary-foreground: 28 28 30;
+    --muted: 229 229 234;
+    --muted-foreground: 99 99 102;
     --destructive: 163 18 31;
     --destructive-foreground: 255 255 255;
-    --border: 227 217 209;
-    --input: 236 228 221;
+    --border: 220 220 225;
+    --input: 242 242 247;
   }
 
   .dark:root {
-    --background: 28 26 25;
-    --foreground: 246 241 237;
-    --card: 42 39 38;
-    --card-foreground: 246 241 237;
+    --background: 0 0 0;
+    --foreground: 255 255 255;
+    --card: 28 28 30;
+    --card-foreground: 255 255 255;
     --primary: 255 122 130;
-    --primary-foreground: 28 26 25;
-    --secondary: 58 54 52;
-    --secondary-foreground: 246 241 237;
-    --muted: 58 54 52;
-    --muted-foreground: 181 172 165;
+    --primary-foreground: 28 28 30;
+    --secondary: 44 44 46;
+    --secondary-foreground: 255 255 255;
+    --muted: 44 44 46;
+    --muted-foreground: 174 174 178;
     --destructive: 255 107 107;
-    --destructive-foreground: 28 26 25;
-    --border: 69 64 61;
-    --input: 58 54 52;
+    --destructive-foreground: 28 28 30;
+    --border: 56 56 58;
+    --input: 28 28 30;
   }
 }
 

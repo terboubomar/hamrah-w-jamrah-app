@@ -30,9 +30,9 @@ export function PickupArt({ size }: { size: number }) {
     <Svg width={size} height={size} viewBox="0 0 140 140">
       <Wrap x={52} y={28} tilt={-9} />
       <Wrap x={86} y={24} tilt={8} />
-      <Path d="M22 52H118L124 134H16Z" fill="#F6F1ED" />
-      <Path d="M100 52H118L124 134H108Z" fill="#E3D9D1" />
-      <Path d="M22 52L29 46L36 52L43 46L50 52L57 46L64 52L71 46L78 52L85 46L92 52L99 46L106 52L112 46L118 52Z" fill="#F6F1ED" />
+      <Path d="M22 52H118L124 134H16Z" fill="#FFFFFF" />
+      <Path d="M100 52H118L124 134H108Z" fill="#DCDCE1" />
+      <Path d="M22 52L29 46L36 52L43 46L50 52L57 46L64 52L71 46L78 52L85 46L92 52L99 46L106 52L112 46L118 52Z" fill="#FFFFFF" />
       <Mark x={34} y={66} width={62} />
     </Svg>
   );
@@ -42,8 +42,8 @@ export function DeliveryArt({ size }: { size: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 150 150">
       {/* Heading left, the way the reader moves on. */}
-      <Rect x={84} y={26} width={58} height={56} rx={7} fill="#F6F1ED" />
-      <Path d="M84 38V33Q84 26 91 26H135Q142 26 142 33V38Z" fill="#E3D9D1" />
+      <Rect x={84} y={26} width={58} height={56} rx={7} fill="#FFFFFF" />
+      <Path d="M84 38V33Q84 26 91 26H135Q142 26 142 33V38Z" fill="#DCDCE1" />
       <Mark x={95} y={43} width={36} />
       <Path d="M78 88H140Q146 88 146 94Q146 101 138 101H128Q116 101 112 118H56Q50 118 48 112L36 62H46L57 100H72Q74 88 78 88Z" fill="#BE1E2D" />
       <Path d="M74 80H128Q133 80 133 85V88H72Q70 80 74 80Z" fill="#1C1A19" />

@@ -30,7 +30,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
       pointerEvents={opened ? "auto" : "none"}
       accessibilityElementsHidden={!opened}
       importantForAccessibility={opened ? "auto" : "no-hide-descendants"}
-      className={`flex-row border-t ${opened ? "border-border bg-card" : "border-background bg-background"}`}
+      className={`flex-row border-t ${opened ? "border-border bg-background" : "border-background bg-background"}`}
       style={{ paddingBottom: Math.max(insets.bottom, 6) }}
     >
       {state.routes.map((route, i) => {
@@ -55,9 +55,9 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
           >
             <View>
               <Icon name={on ? tab.on : tab.icon} size={25} color={on ? c.primary : c.mutedForeground} />
-              {dot ? <View className="absolute -end-1 -top-0.5 h-3 w-3 rounded-full border-2 border-card bg-primary" /> : null}
+              {dot ? <View className="absolute -end-1 -top-0.5 h-3 w-3 rounded-full border-2 border-background bg-primary" /> : null}
             </View>
-            <Text className={`text-sm ${on ? "font-bold text-primary" : "text-muted-foreground"}`}>{tab.label}</Text>
+            <Text className={`text-xs ${on ? "font-bold text-primary" : "text-muted-foreground"}`}>{tab.label}</Text>
           </Pressable>
         );
       })}

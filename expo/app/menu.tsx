@@ -66,7 +66,7 @@ export default function MenuScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="bg-card" style={{ paddingTop: insets.top }}>
+      <View className="border-b border-border bg-background" style={{ paddingTop: insets.top }}>
         <View className="flex-row items-center px-2" style={{ minHeight: 60 }}>
           <BackButton />
           <Pressable
@@ -147,12 +147,12 @@ export default function MenuScreen() {
         ) : null}
 
         {sections.map((section) => (
-          <View key={section.id} className="gap-3 pb-8" onLayout={(e: LayoutChangeEvent) => (tops.current[section.id] = e.nativeEvent.layout.y)}>
+          <View key={section.id} className="pb-8" onLayout={(e: LayoutChangeEvent) => (tops.current[section.id] = e.nativeEvent.layout.y)}>
             <Text accessibilityRole="header" variant="title">
               {section.name}
             </Text>
-            {section.items.map((item) => (
-              <ItemCard key={item.id} item={item} inCart={cart.reduce((n, l) => n + (l.itemId === item.id ? l.quantity : 0), 0)} />
+            {section.items.map((item, i) => (
+              <ItemCard key={item.id} item={item} line={i > 0} inCart={cart.reduce((n, l) => n + (l.itemId === item.id ? l.quantity : 0), 0)} />
             ))}
           </View>
         ))}
@@ -219,22 +219,22 @@ function Categories({ sections, current, onPick }: { sections: { id: string; nam
 
 function Notice({ text }: { text: string }) {
   return (
-    <View accessibilityRole="alert" className="mb-5 rounded-card bg-muted p-inset">
+    <View accessibilityRole="alert" className="mb-5 rounded-control bg-card px-inset py-3">
       <Text className="font-semibold">{text}</Text>
     </View>
   );
 }
 
-function ItemCard({ item, inCart }: { item: MenuItem; inCart: number }) {
+function ItemCard({ item, inCart, line }: { item: MenuItem; inCart: number; line: boolean }) {
   const router = useRouter();
   const c = useThemeColors();
   const open = () => router.push({ pathname: "/item/[id]", params: { id: item.id } });
   // One tap adds it, unless the customer still has something to choose.
   const quick = item.options.every((o) => o.min === 0);
   return (
-    <View className="flex-row items-stretch overflow-hidden rounded-card bg-card">
-      <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}، ${sar(item.price)}`} onPress={open} className="flex-1 flex-row gap-3 active:bg-muted">
-        <View className="min-h-[96px] flex-1 justify-center gap-0.5 p-inset">
+    <View className={`flex-row items-stretch py-4 ${line ? "border-t border-border" : ""}`}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}، ${sar(item.price)}`} onPress={open} className="flex-1 flex-row gap-4 active:opacity-60">
+        <View className="min-h-[96px] flex-1 justify-center gap-0.5">
           <Text className="text-lg font-bold">{item.name}</Text>
           {item.description ? (
             <Text variant="caption" numberOfLines={2}>
@@ -246,9 +246,9 @@ function ItemCard({ item, inCart }: { item: MenuItem; inCart: number }) {
             {item.calories ? <Text variant="caption">{`${item.calories}\u00A0سعرة`}</Text> : null}
           </View>
         </View>
-        {item.image_url ? <Image source={item.image_url} style={{ width: 128, minHeight: 128 }} contentFit="cover" transition={150} /> : null}
+        {item.image_url ? <Image source={item.image_url} style={{ width: 120, height: 120, borderRadius: 18, borderWidth: 1, borderColor: c.border }} contentFit="cover" transition={150} /> : null}
       </Pressable>
-      <View pointerEvents="box-none" className={item.image_url ? "absolute bottom-2 end-2 top-2 justify-between" : "justify-center pe-3"}>
+      <View pointerEvents="box-none" className={item.image_url ? "absolute end-1 top-5 h-28 justify-between" : "justify-center pe-3"}>
         <FavouriteButton item={item} />
         <Pressable
           accessibilityRole="button"
@@ -258,7 +258,7 @@ function ItemCard({ item, inCart }: { item: MenuItem; inCart: number }) {
             impact();
             addToCart(item, [], 1);
           }}
-          className={`h-11 w-11 items-center justify-center rounded-full active:opacity-70 ${inCart ? "bg-primary" : "bg-muted"}`}
+          className={`h-11 w-11 items-center justify-center rounded-full active:opacity-70 ${inCart ? "bg-primary" : "border border-border bg-background"}`}
         >
           {inCart ? <Text className="font-bold text-primary-foreground">{inCart}</Text> : <Icon name="plus" size={24} color={c.primary} />}
         </Pressable>

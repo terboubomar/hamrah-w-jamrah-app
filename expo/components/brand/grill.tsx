@@ -62,7 +62,7 @@ export function Grill({ width, turn, heat }: { width: number; turn: SharedValue<
           <Path
             d={coals.filter((c) => c.back === back).map((c) => c.d).join("")}
             fill={dark ? "#4A4542" : "#3A3A3A"}
-            stroke={dark ? "#1C1A19" : "#F6F1ED"}
+            stroke={dark ? "#000000" : "#FFFFFF"}
             strokeWidth={1.4}
             strokeLinejoin="round"
           />

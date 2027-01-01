@@ -29,6 +29,8 @@ export default {
       spacing: { inline: "4px", stack: "8px", item: "12px", inset: "16px", margin: "20px", group: "32px", pause: "48px", hero: "96px" },
       borderWidth: { hairline: hairlineWidth() },
       height: { hairline: hairlineWidth() },
+      // Apple's text sizes: body 17, subheadline 15, title 20 and 22, large title 34. Cairo needs taller lines than San Francisco.
+      fontSize: { sm: ["15px", "23px"], base: ["17px", "27px"], lg: ["19px", "30px"], xl: ["21px", "32px"], "2xl": ["23px", "36px"], "3xl": ["32px", "48px"] },
       borderRadius: {
         control: `${radius.control}px`,
         card: `${radius.card}px`,

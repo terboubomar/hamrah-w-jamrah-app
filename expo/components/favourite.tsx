@@ -20,7 +20,7 @@ export function FavouriteButton({ item }: { item: MenuItem }) {
       }}
       className="h-11 w-11 items-center justify-center active:opacity-70"
     >
-      <View className="h-9 w-9 items-center justify-center rounded-full bg-card">
+      <View className="h-9 w-9 items-center justify-center rounded-full bg-background">
         <Icon name={on ? "heart.fill" : "heart"} size={22} color={c.primary} />
       </View>
     </Pressable>
