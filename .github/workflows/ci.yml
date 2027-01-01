@@ -33,4 +33,5 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run lint
+      - run: bun test lib
       - run: bunx expo export --platform ios --platform android
