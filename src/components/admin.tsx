@@ -847,7 +847,7 @@ export function SettingsTab({ settings }: { settings: StoreSettings }) {
   const halalas = toHalalas(fee);
   const valid = halalas !== null && halalas <= 20_000;
   const changed = enabled !== settings.delivery_enabled || halalas !== settings.delivery_fee;
-  useUnsavedWarning(changed);
+  useUnsavedWarning(changed, "إعدادات التوصيل");
   const save = useMutation({
     mutationFn: () => update({ data: { enabled, fee: halalas ?? settings.delivery_fee } }),
     onSuccess: () => toast.success("حُفظت الإعدادات."),

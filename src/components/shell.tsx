@@ -40,6 +40,7 @@ import {
 import { useAppearance, useMedia, type Appearance } from "@/hooks/use-panel";
 import { roleNames, type Role } from "@/lib/admin";
 import { ring } from "@/lib/alarm";
+import { store, stored } from "@/lib/storage";
 
 export type Page = { value: string; name: string; icon: LucideIcon; group: string };
 export type Person = { name: string; role: Role };
@@ -72,11 +73,11 @@ export function AdminShell({
 }) {
   // A tablet starts with the narrow menu. Whoever presses the button decides after that.
   const desktop = useMedia("(min-width: 80rem)");
-  const [choice, setChoice] = useState(() => localStorage.getItem("menu"));
-  const wide = choice ? choice === "wide" : desktop;
+  const [choice, setChoice] = useState(() => stored("menu"));
+  const wide = choice === "wide" || (choice !== "narrow" && desktop);
   const toggle = () => {
     const next = wide ? "narrow" : "wide";
-    localStorage.setItem("menu", next);
+    store("menu", next);
     setChoice(next);
   };
   return (
@@ -282,7 +283,7 @@ function MobileNav({ pages, page, waiting }: Nav) {
         {rest.length > 0 && (
           <li>
             <Sheet open={more} onOpenChange={setMore}>
-              <SheetTrigger className={look(inRest)}>
+              <SheetTrigger aria-current={inRest ? "true" : undefined} className={look(inRest)}>
                 <Ellipsis aria-hidden className="size-6" />
                 المزيد
               </SheetTrigger>
@@ -372,6 +373,7 @@ export function NotificationCentre({
       </PopoverTrigger>
       <PopoverContent
         dir="rtl"
+        aria-label="التنبيهات"
         align="end"
         collisionPadding={12}
         className="w-[min(22rem,calc(100vw-1.5rem))] p-2"
@@ -431,7 +433,8 @@ export function EmployeeMenu({
 }) {
   const [appearance, setAppearance] = useAppearance();
   return (
-    <DropdownMenu dir="rtl">
+    // Not modal: that hides the page, with its focusable links, from a screen reader.
+    <DropdownMenu dir="rtl" modal={false}>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" aria-label="حسابي" title="حسابي">
           <CircleUserRound aria-hidden className="!size-6" />

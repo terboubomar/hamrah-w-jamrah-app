@@ -13,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { payName, riyadh, splitCar, stateName, typeName, type Sale } from "@/lib/admin";
 import { moveOrderFn } from "@/lib/cashier.functions";
 import { AT_PICKUP, formatSar, isOwed } from "@/lib/orders";
+import { store, stored } from "@/lib/storage";
 
 const db = supabase as unknown as SupabaseClient;
 
@@ -190,13 +191,23 @@ const Card = ({ title, children }: { title: string; children: ReactNode }) => (
 const when = (time: string) =>
   riyadh(time, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
 
+/** Line numbers only. Anything else in there is not ours. */
+function readTicks(key: string): number[] {
+  try {
+    const value: unknown = JSON.parse(stored(key, "sessionStorage") ?? "[]");
+    return Array.isArray(value) ? value.filter((line) => Number.isInteger(line)) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** shortcut: the ticks stay on this device; save them with the order when two screens must share them. */
 function useTicks(id: string) {
   const key = `prepared-${id}`;
-  const [done, setDone] = useState<number[]>(() => JSON.parse(sessionStorage.getItem(key) ?? "[]"));
+  const [done, setDone] = useState(() => readTicks(key));
   const tick = (line: number) => {
     const next = done.includes(line) ? done.filter((i) => i !== line) : [...done, line];
-    sessionStorage.setItem(key, JSON.stringify(next));
+    store(key, JSON.stringify(next), "sessionStorage");
     setDone(next);
   };
   return [done, tick] as const;

@@ -64,7 +64,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
-import { saveFailed, useAppearance, useOnline } from "@/hooks/use-panel";
+import { saveFailed, unsavedWork, useAppearance, useOnline } from "@/hooks/use-panel";
 import { supabase } from "@/integrations/supabase/client";
 import { splitCar, type Role } from "@/lib/admin";
 import { enableSound, ring } from "@/lib/alarm";
@@ -278,8 +278,10 @@ function Board({ role, name }: { role: Role; name: string }) {
   if (!visited.includes(page)) setVisited([...visited, page]);
 
   const [ordering, setOrdering] = useState(false);
+  const startOrder = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
-  const [leaving, setLeaving] = useState(false);
+  // What signing out would throw away, read when the question opens.
+  const [leaving, setLeaving] = useState<string[] | null>(null);
   const [logSearch, setLogSearch] = useState("");
   const client = useQueryClient();
   const goTo = (next: string) => {
@@ -366,7 +368,7 @@ function Board({ role, name }: { role: Role; name: string }) {
   }, [waiting]);
 
   const person = { name, role };
-  const signOut = () => setLeaving(true);
+  const signOut = () => setLeaving(unsavedWork());
   const settings = useSettings();
   const isOpen = settings.data?.is_open;
   const view = (value: string, content: ReactNode) =>
@@ -393,7 +395,7 @@ function Board({ role, name }: { role: Role; name: string }) {
       }
       action={
         opened ? null : page === "orders" && role !== "cashier" && !ordering ? (
-          <Button onClick={() => setOrdering(true)}>
+          <Button ref={startOrder} onClick={() => setOrdering(true)}>
             <PhoneCall aria-hidden />
             طلب هاتفي جديد
           </Button>
@@ -473,6 +475,10 @@ function Board({ role, name }: { role: Role; name: string }) {
         </p>
       )}
       {branch && refunds.map((o) => <RefundAlert key={o.id} order={o} />)}
+      {/* The bell is a sound only. This says the same to a screen reader. */}
+      <p role="status" className="sr-only">
+        {waiting ? `طلبات جديدة تنتظر: ${waiting}` : ""}
+      </p>
       <main id="main" tabIndex={-1} className="flex-1 p-page outline-none print:p-0">
         {opened && (
           <OrderPage
@@ -486,7 +492,13 @@ function Board({ role, name }: { role: Role; name: string }) {
         {view(
           "orders",
           ordering ? (
-            <NewOrder back={() => setOrdering(false)} />
+            <NewOrder
+              back={() => {
+                setOrdering(false);
+                // The button that was pressed is gone, so the keyboard goes to the one in its place.
+                setTimeout(() => startOrder.current?.focus());
+              }}
+            />
           ) : (
             <OrderList
               orders={orders.data}
@@ -512,17 +524,27 @@ function Board({ role, name }: { role: Role; name: string }) {
         )}
       </main>
       <ConfirmationDialog
-        open={leaving}
-        setOpen={setLeaving}
+        open={leaving !== null}
+        setOpen={(open) => !open && setLeaving(null)}
         title="تسجيل الخروج؟"
         description={
-          branch
-            ? "يتوقف تنبيه الطلبات الجديدة على هذا الجهاز."
-            : "الطلب الذي لم ترسله أو تعلّقه يُحذف."
+          leaving?.length
+            ? "لديك عمل لم يُحفظ، وتسجيل الخروج يحذفه:"
+            : branch
+              ? "يتوقف تنبيه الطلبات الجديدة على هذا الجهاز."
+              : "تحتاج كلمة المرور للدخول مرة أخرى."
         }
-        confirm="تسجيل الخروج"
+        confirm={leaving?.length ? "تجاهل وتسجيل الخروج" : "تسجيل الخروج"}
         onConfirm={() => void supabase.auth.signOut()}
-      />
+      >
+        {leaving?.length ? (
+          <ul className="list-disc space-y-1 ps-5 font-semibold">
+            {leaving.map((work) => (
+              <li key={work}>{work}</li>
+            ))}
+          </ul>
+        ) : null}
+      </ConfirmationDialog>
     </AdminShell>
   );
 }

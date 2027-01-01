@@ -1,6 +1,8 @@
 import { onlineManager } from "@tanstack/react-query";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useInsertionEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+
+import { store, stored } from "@/lib/storage";
 
 /** False as soon as the device loses its connection. */
 export const useOnline = () =>
@@ -12,14 +14,28 @@ export const useOnline = () =>
 export const saveFailed = (text = "لم يُحفظ التغيير. حاول مرة أخرى.") =>
   toast.error(onlineManager.isOnline() ? text : "لا يوجد اتصال بالإنترنت، ولم يُحفظ التغيير.");
 
-/** The browser asks before a reload or a closed tab throws typed work away. */
-export function useUnsavedWarning(unsaved: boolean) {
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+const unsaved = new Set<{ name: string }>();
+const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+
+/** What would be lost if this tab closed or the employee signed out now. */
+export const unsavedWork = () => [...new Set([...unsaved].map((work) => work.name))];
+
+/**
+ * Counts typed work until it is saved or thrown away, and asks before the tab closes.
+ * An insertion effect, because a page hidden by <Activity> stops its other effects,
+ * and its typed work is still there.
+ */
+export function useUnsavedWarning(changed: boolean, name: string) {
+  useInsertionEffect(() => {
+    if (!changed) return;
+    const work = { name };
+    unsaved.add(work);
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
+    return () => {
+      unsaved.delete(work);
+      if (!unsaved.size) window.removeEventListener("beforeunload", warn);
+    };
+  }, [changed, name]);
 }
 
 export function useMedia(query: string) {
@@ -35,10 +51,13 @@ export function useMedia(query: string) {
 
 export type Appearance = "system" | "light" | "dark";
 const DARK = "(prefers-color-scheme: dark)";
-const chosen = () => (localStorage.getItem("appearance") ?? "system") as Appearance;
+const chosen = (): Appearance => {
+  const value = stored("appearance");
+  return value === "light" || value === "dark" ? value : "system";
+};
 
 /** Runs in the page's head, so a dark screen never flashes white first. */
-export const APPEARANCE_SCRIPT = `var a=localStorage.getItem("appearance")||"system";document.documentElement.classList.toggle("dark",a==="dark"||a==="system"&&matchMedia("${DARK}").matches)`;
+export const APPEARANCE_SCRIPT = `var a;try{a=localStorage.getItem("appearance")}catch(e){}document.documentElement.classList.toggle("dark",a==="dark"||a!=="light"&&matchMedia("${DARK}").matches)`;
 
 /** Light, dark or like the device. Saved on this device only. */
 export function useAppearance() {
@@ -54,7 +73,7 @@ export function useAppearance() {
   return [
     appearance,
     (next: Appearance) => {
-      localStorage.setItem("appearance", next);
+      store("appearance", next);
       set(next);
     },
   ] as const;

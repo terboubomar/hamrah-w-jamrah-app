@@ -173,6 +173,7 @@ function EmployeeForm({
         }
         close={close}
         onSubmit={submit}
+        dirty={role !== (employee?.role ?? "cashier")}
         footer={(leave) => (
           <>
             <Button type="submit" disabled={busy} loading={save.isPending} className="flex-1">

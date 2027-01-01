@@ -367,6 +367,8 @@ export function ConfirmationDialog({
   confirm,
   onConfirm,
   cancel = "إلغاء",
+  more,
+  busy = false,
   children,
 }: {
   open: boolean;
@@ -377,6 +379,9 @@ export function ConfirmationDialog({
   confirm?: string;
   onConfirm?: () => void;
   cancel?: string;
+  /** A third way out, next to the other two. */
+  more?: ReactNode;
+  busy?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -388,10 +393,12 @@ export function ConfirmationDialog({
         </AlertDialogHeader>
         {children}
         <AlertDialogFooter>
-          <AlertDialogCancel>{cancel}</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>{cancel}</AlertDialogCancel>
           {confirm && (
             <Button
-              variant="destructive"
+              variant={more ? "ghost" : "destructive"}
+              className={more ? "text-destructive hover:text-destructive" : ""}
+              disabled={busy}
               onClick={() => {
                 setOpen(false);
                 onConfirm?.();
@@ -400,6 +407,7 @@ export function ConfirmationDialog({
               {confirm}
             </Button>
           )}
+          {more}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -413,11 +421,14 @@ export function DetailPanel({
   close,
   onSubmit,
   footer,
+  dirty = false,
   children,
 }: {
   title: string;
   description: ReactNode;
   close: () => void;
+  /** For changes made with buttons. Typing is noticed by itself. */
+  dirty?: boolean;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   footer: (leave: () => void) => ReactNode;
   children: ReactNode;
@@ -425,8 +436,9 @@ export function DetailPanel({
   const wide = useMedia("(min-width: 40rem)");
   const [changed, setChanged] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  useUnsavedWarning(changed);
-  const leave = () => (changed ? setLeaving(true) : close());
+  const unsaved = changed || dirty;
+  useUnsavedWarning(unsaved, `تعديل: ${title}`);
+  const leave = () => (unsaved ? setLeaving(true) : close());
   return (
     <>
       <Sheet open onOpenChange={(open) => !open && leave()}>

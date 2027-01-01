@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowRight,
@@ -21,6 +21,7 @@ import { toast } from "sonner";
 
 import {
   Chips,
+  ConfirmationDialog,
   DetailPanel,
   EmptyState,
   SearchInput,
@@ -70,6 +71,8 @@ type Draft = {
   note: string;
   pay: "link" | "pickup";
   lines: Line[];
+  /** Taken from the held list, which no longer has it. This is the only copy. */
+  resumed: boolean;
 };
 type Created = {
   orderNo: number;
@@ -90,13 +93,59 @@ const blank = (): Draft => ({
   note: "",
   pay: "link",
   lines: [],
+  resumed: false,
 });
-const isBlank = (d: Draft) => !d.lines.length && !d.phone && !d.name;
+const isBlank = (d: Draft) =>
+  !d.resumed && !d.lines.length && ![d.phone, d.name, d.address, d.note].some((x) => x.trim());
 
 const priceOf = ({ item, quantity, choiceIds }: Omit<Line, "key" | "note">) =>
   priceCart([{ itemId: item.id, quantity, choiceIds }], [item]).lines[0]!;
 const subtotalOf = (d: Draft) => d.lines.reduce((sum, line) => sum + priceOf(line).total, 0);
 const isMobile = (phone: string) => /^05\d{8}$/.test(phone);
+
+/** What the branch needs before the order is sent or held. */
+const missing = (d: Draft) =>
+  !d.lines.length
+    ? { at: "cart", text: "أضف صنفًا واحدًا على الأقل." }
+    : !isMobile(normalizePhone(d.phone))
+      ? { at: "phone", text: "اكتب رقم جوال صحيحًا، مثل 0501234567." }
+      : !d.name.trim()
+        ? { at: "name", text: "اكتب اسم العميل." }
+        : d.fulfilment === "delivery" && d.address.trim().length < 5
+          ? { at: "address", text: "اكتب الحي والشارع ورقم المبنى." }
+          : null;
+
+const payOf = (d: Draft) => (d.fulfilment === "delivery" ? "link" : d.pay);
+const orderOf = (d: Draft) => ({
+  name: d.name.trim(),
+  phone: d.phone,
+  fulfilment: d.fulfilment,
+  ...(d.fulfilment === "delivery" && { address: d.address.trim() }),
+  note: d.note.trim(),
+  pay: payOf(d),
+  items: d.lines.map((l) => ({
+    itemId: l.item.id,
+    quantity: l.quantity,
+    choiceIds: l.choiceIds,
+    note: l.note,
+  })),
+});
+type Order = ReturnType<typeof orderOf>;
+
+/** The same order sent twice keeps its id, so a second press cannot create a second order. */
+async function once<T extends { ok: boolean }>(
+  ids: Map<string, string>,
+  name: string,
+  order: Order,
+  run: (requestId: string) => Promise<T>,
+) {
+  const body = name + JSON.stringify(order);
+  const requestId = ids.get(body) ?? crypto.randomUUID();
+  ids.set(body, requestId);
+  const result = await run(requestId);
+  if (result.ok) ids.delete(body);
+  return result;
+}
 
 const problems: Record<string, string> = {
   store_closed: "الفرع أوقف استقبال الطلبات.",
@@ -130,12 +179,13 @@ function linesAgain(past: OrderLine[], items: MenuItem[]): Line[] {
 
 const MINUTE = 60_000;
 
+const PHONE_ORDER = ["phone-order"];
+
 /** An order the call center takes on the phone. */
 export function NewOrder({ back }: { back: () => void }) {
   const [view, setView] = useState<"new" | "waiting">("new");
   const [draft, setDraft] = useState(blank);
   const [created, setCreated] = useState<Created | null>(null);
-  // The same order sent twice keeps its id, so a second press cannot create a second order.
   const ids = useRef(new Map<string, string>());
 
   const unpaid = useQuery({
@@ -182,7 +232,12 @@ export function NewOrder({ back }: { back: () => void }) {
     },
     refetchInterval: 15_000,
   });
-  useUnsavedWarning(!created && !isBlank(draft));
+  // Taking, holding or sending: the order is between this page and the server.
+  const busy = useIsMutating({ mutationKey: PHONE_ORDER }) > 0;
+  const unfinished = !created && !isBlank(draft);
+  useUnsavedWarning(unfinished || busy, "طلب هاتفي غير مكتمل");
+  const [asking, setAsking] = useState<"leave" | "clear" | null>(null);
+  const [holdError, setHoldError] = useState<string | null>(null);
   const waiting = (held.data?.length ?? 0) + (unpaid.data?.length ?? 0);
 
   const client = useQueryClient();
@@ -190,6 +245,7 @@ export function NewOrder({ back }: { back: () => void }) {
   const take = useServerFn(takeHeldOrderFn);
   // shortcut: a taken order lives in this page until it is sent or held again. Closing the page asks first.
   const resume = useMutation({
+    mutationKey: PHONE_ORDER,
     mutationFn: async (id: string) => {
       // The menu first: once taken, the order is no longer in the list.
       const { items } = await client.fetchQuery({
@@ -197,7 +253,9 @@ export function NewOrder({ back }: { back: () => void }) {
         queryFn: () => loadMenu(),
       });
       const order = await take({ data: { id } });
-      return order && { ...blank(), ...order, lines: linesAgain(order.items, items) };
+      return (
+        order && { ...blank(), ...order, resumed: true, lines: linesAgain(order.items, items) }
+      );
     },
     onSuccess: (order) => {
       if (!order) {
@@ -205,6 +263,7 @@ export function NewOrder({ back }: { back: () => void }) {
         return;
       }
       setDraft(order);
+      setHoldError(null);
       setCreated(null);
       setView("new");
     },
@@ -212,15 +271,54 @@ export function NewOrder({ back }: { back: () => void }) {
     onSettled: () => client.invalidateQueries({ queryKey: ["orders", "held"] }),
   });
   const open = (id: string) => {
-    if (created || isBlank(draft)) return resume.mutate(id);
+    if (!unfinished) return resume.mutate(id);
     setView("new");
     toast.error("أرسل الطلب الحالي أو علّقه أولًا.");
+  };
+  const keep = useServerFn(holdOrderFn);
+  const hold = useMutation({
+    mutationKey: PHONE_ORDER,
+    mutationFn: ({ order }: { order: Order; leave: boolean }) =>
+      once(ids.current, "hold", order, (requestId) => keep({ data: { ...order, requestId } })),
+    onSuccess: (result, { leave }) => {
+      if (!result.ok) {
+        setHoldError(problems[result.reason] ?? "لم يُعلّق الطلب. حاول مرة أخرى.");
+        return;
+      }
+      setDraft(blank());
+      setAsking(null);
+      void client.invalidateQueries({ queryKey: ["orders", "held"] });
+      toast.success("عُلّق الطلب. يجده كل الموظفين في المعلّقة.");
+      if (leave) back();
+    },
+    onError: () => setHoldError("لم يُعلّق الطلب. تحقق من الإنترنت ثم حاول مرة أخرى."),
+  });
+  const holdNow = (leave: boolean) => {
+    setHoldError(null);
+    hold.mutate({ order: orderOf(draft), leave });
+  };
+  const clear = () => {
+    setDraft(blank());
+    setHoldError(null);
+    toast("مُسح الطلب.", {
+      // Never over an order that was started since.
+      action: { label: "تراجع", onClick: () => setDraft((now) => (isBlank(now) ? draft : now)) },
+    });
   };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="ghost" className="px-2" onClick={back}>
+        <Button
+          variant="ghost"
+          className="px-2"
+          disabled={busy}
+          onClick={() => {
+            if (!unfinished) return back();
+            setHoldError(null);
+            setAsking("leave");
+          }}
+        >
           <ArrowRight aria-hidden className="!size-5" />
           العودة للطلبات
         </Button>
@@ -302,20 +400,52 @@ export function NewOrder({ back }: { back: () => void }) {
         <OrderForm
           key={draft.key}
           draft={draft}
-          edit={(next) => setDraft((now) => ({ ...now, ...next }))}
+          edit={(next) => {
+            setHoldError(null);
+            setDraft((now) => ({ ...now, ...next }));
+          }}
           ids={ids.current}
-          held={() => {
-            setDraft(blank());
-            void client.invalidateQueries({ queryKey: ["orders", "held"] });
-            toast.success("عُلّق الطلب. يجده كل الموظفين في المعلّقة.");
-          }}
-          clear={() => {
-            setDraft(blank());
-            toast("مُسح الطلب.", { action: { label: "تراجع", onClick: () => setDraft(draft) } });
-          }}
+          hold={() => holdNow(false)}
+          holding={hold.isPending}
+          // The question shows it while it is open.
+          holdError={asking ? null : holdError}
+          clear={() => (draft.resumed ? setAsking("clear") : clear())}
           done={setCreated}
         />
       )}
+      <ConfirmationDialog
+        open={asking === "leave"}
+        // Held or not is known only when the server answers.
+        setOpen={(open) => !open && !hold.isPending && setAsking(null)}
+        title="لديك طلب غير مكتمل"
+        description="هل تريد الاحتفاظ بالطلب قبل المغادرة؟"
+        cancel="متابعة التعديل"
+        confirm="تجاهل الطلب"
+        onConfirm={back}
+        busy={hold.isPending}
+        more={
+          !missing(draft) && (
+            <Button loading={hold.isPending} onClick={() => holdNow(true)}>
+              تعليق الطلب
+            </Button>
+          )
+        }
+      >
+        {draft.resumed && <p>هذا طلب كان معلّقًا. إن تجاهلته يُحذف نهائيًا.</p>}
+        {missing(draft) && (
+          <p className="text-muted-foreground">لتعليق الطلب: {missing(draft)?.text}</p>
+        )}
+        {holdError && <Problem text={holdError} />}
+      </ConfirmationDialog>
+      <ConfirmationDialog
+        open={asking === "clear"}
+        setOpen={(open) => !open && setAsking(null)}
+        title="حذف هذا الطلب؟"
+        description="كان هذا الطلب معلّقًا، ولا توجد نسخة أخرى منه."
+        cancel="متابعة التعديل"
+        confirm="حذف الطلب"
+        onConfirm={clear}
+      />
     </div>
   );
 }
@@ -338,20 +468,23 @@ function OrderForm({
   draft,
   edit: update,
   ids,
-  held,
+  hold,
+  holding,
+  holdError,
   clear,
   done,
 }: {
   draft: Draft;
   edit: (next: Partial<Draft>) => void;
   ids: Map<string, string>;
-  held: () => void;
+  hold: () => void;
+  holding: boolean;
+  holdError: string | null;
   clear: () => void;
   done: (order: Created) => void;
 }) {
   const loadMenu = useServerFn(callMenuFn);
   const create = useServerFn(createOrderFn);
-  const keep = useServerFn(holdOrderFn);
   const menu = useQuery({
     queryKey: ["call-menu"],
     queryFn: () => loadMenu(),
@@ -365,37 +498,12 @@ function OrderForm({
   };
   const { lines } = draft;
   const delivery = draft.fulfilment === "delivery";
-  const pay = delivery ? "link" : draft.pay;
+  const pay = payOf(draft);
 
-  type Order = Omit<Parameters<typeof create>[0]["data"], "requestId">;
-  async function once<T extends { ok: boolean }>(
-    name: string,
-    order: Order,
-    run: (requestId: string) => Promise<T>,
-  ) {
-    const body = name + JSON.stringify(order);
-    const requestId = ids.get(body) ?? crypto.randomUUID();
-    ids.set(body, requestId);
-    const result = await run(requestId);
-    if (result.ok) ids.delete(body);
-    return result;
-  }
-  const hold = useMutation({
-    mutationFn: (order: Order) =>
-      once("hold", order, (requestId) => keep({ data: { ...order, requestId } })),
-    onSuccess: (result) =>
-      result.ok
-        ? held()
-        : setError({
-            at: "send",
-            text: problems[result.reason] ?? "لم يُعلّق الطلب. حاول مرة أخرى.",
-          }),
-    onError: () =>
-      setError({ at: "send", text: "لم يُعلّق الطلب. تحقق من الإنترنت ثم حاول مرة أخرى." }),
-  });
   const save = useMutation({
+    mutationKey: PHONE_ORDER,
     mutationFn: (order: Order) =>
-      once("send", order, (requestId) => create({ data: { ...order, requestId } })),
+      once(ids, "send", order, (requestId) => create({ data: { ...order, requestId } })),
     onSuccess: (result, order) =>
       result.ok
         ? done({ ...result, total, phone: normalizePhone(order.phone) })
@@ -432,34 +540,13 @@ function OrderForm({
     else edit({ lines: [...lines, { ...next, key: crypto.randomUUID() }] });
   };
   const again = (past: OrderLine[]) => edit({ lines: [...lines, ...linesAgain(past, items)] });
-  const busy = save.isPending || hold.isPending;
+  const busy = save.isPending || holding;
 
-  function send(run: (order: Order) => void) {
-    const wrong = !lines.length
-      ? { at: "cart", text: "أضف صنفًا واحدًا على الأقل." }
-      : !isMobile(normalizePhone(draft.phone))
-        ? { at: "phone", text: "اكتب رقم جوال صحيحًا، مثل 0501234567." }
-        : !draft.name.trim()
-          ? { at: "name", text: "اكتب اسم العميل." }
-          : delivery && draft.address.trim().length < 5
-            ? { at: "address", text: "اكتب الحي والشارع ورقم المبنى." }
-            : null;
+  function check(run: () => void) {
+    const wrong = missing(draft);
     setError(wrong);
     if (wrong) return document.getElementById(`call-${wrong.at}`)?.focus();
-    run({
-      name: draft.name.trim(),
-      phone: draft.phone,
-      fulfilment: draft.fulfilment,
-      ...(delivery && { address: draft.address.trim() }),
-      note: draft.note.trim(),
-      pay,
-      items: lines.map((l) => ({
-        itemId: l.item.id,
-        quantity: l.quantity,
-        choiceIds: l.choiceIds,
-        note: l.note,
-      })),
-    });
+    run();
   }
 
   return (
@@ -572,6 +659,7 @@ function OrderForm({
             </div>
           </dl>
           {(error?.at === "send" || error?.at === "cart") && <Problem text={error.text} />}
+          {holdError && <Problem text={holdError} />}
           {!settings.is_open && <Problem text="الفرع أوقف استقبال الطلبات الآن." />}
           <div className="flex gap-2">
             <Button
@@ -579,7 +667,7 @@ function OrderForm({
               className="flex-1"
               disabled={busy || !settings.is_open}
               loading={save.isPending}
-              onClick={() => send(save.mutate)}
+              onClick={() => check(() => save.mutate(orderOf(draft)))}
             >
               {pay === "link" ? "إنشاء رابط الدفع" : "إرسال للفرع"}
             </Button>
@@ -587,8 +675,8 @@ function OrderForm({
               variant="outline"
               size="lg"
               disabled={busy || isBlank(draft)}
-              loading={hold.isPending}
-              onClick={() => send(hold.mutate)}
+              loading={holding}
+              onClick={() => check(hold)}
             >
               <Pause aria-hidden className="size-4" />
               تعليق
@@ -930,6 +1018,7 @@ function ItemSheet({
       title={item.name}
       description={item.description ?? `${formatSar(item.price)} ر.س`}
       close={close}
+      dirty={quantity !== (line?.quantity ?? 1) || picked.join() !== (line?.choiceIds ?? []).join()}
       onSubmit={() => complete && save({ item, choiceIds, note: note.trim(), quantity })}
       footer={() => (
         <>
