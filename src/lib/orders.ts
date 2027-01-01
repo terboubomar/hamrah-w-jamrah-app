@@ -30,6 +30,9 @@ export type OrderLine = {
   total: number;
 };
 
+/** The app starts the note with this when the branch brings the order out to a car. */
+export const TO_CAR = "استلام من السيارة: ";
+
 export type OrderStatus = "new" | "accepted" | "ready" | "collected" | "rejected";
 export type PaymentStatus = "pending" | "paid" | "refunded" | "refund_failed";
 

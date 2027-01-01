@@ -1,12 +1,33 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { BellRing, Car, Phone, Store, Truck, VolumeX } from "lucide-react";
+import {
+  BellRing,
+  Car,
+  History,
+  LayoutDashboard,
+  LogOut,
+  Phone,
+  Settings as Gear,
+  ShoppingBag,
+  Store,
+  Truck,
+  Users,
+  Utensils,
+  VolumeX,
+} from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import logo from "@/assets/logo.svg";
-import { MenuTab, SalesTab, SettingsTab, type StoreSettings } from "@/components/admin";
+import {
+  CustomersTab,
+  DashboardTab,
+  MenuTab,
+  OrderLogTab,
+  SettingsTab,
+  type StoreSettings,
+} from "@/components/admin";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -31,7 +52,13 @@ import {
   retryRefundFn,
   setStoreOpenFn,
 } from "@/lib/cashier.functions";
-import { formatSar, type OrderLine, type OrderStatus, type PaymentStatus } from "@/lib/orders";
+import {
+  formatSar,
+  TO_CAR,
+  type OrderLine,
+  type OrderStatus,
+  type PaymentStatus,
+} from "@/lib/orders";
 
 // The generated types know these tables only after Lovable applies database/schema.sql.
 const db = supabase as unknown as SupabaseClient;
@@ -60,6 +87,16 @@ const columns: { status: OrderStatus; title: string; empty: string }[] = [
 const readyOptions = [10, 15, 20, 30, 45];
 const rejectReasons = ["صنف غير متوفر", "الفرع مزدحم", "الفرع على وشك الإغلاق"];
 
+// The cashier sees the live orders and the products. The rest is for admins.
+const pages = [
+  { value: "home", name: "الرئيسية", icon: LayoutDashboard, admin: true },
+  { value: "orders", name: "الطلبات", icon: ShoppingBag, admin: false },
+  { value: "log", name: "السجل", icon: History, admin: true },
+  { value: "menu", name: "المنتجات", icon: Utensils, admin: false },
+  { value: "customers", name: "العملاء", icon: Users, admin: true },
+  { value: "settings", name: "الإعدادات", icon: Gear, admin: true },
+];
+
 export function Cashier() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   useEffect(() => {
@@ -77,7 +114,7 @@ export function Cashier() {
       ) : (
         <SignIn />
       )}
-      <Toaster position="bottom-center" dir="rtl" style={{ fontFamily: "inherit" }} />
+      <Toaster position="top-center" dir="rtl" style={{ fontFamily: "inherit" }} />
     </>
   );
 }
@@ -175,6 +212,8 @@ function StaffGate({ userId }: { userId: string }) {
 }
 
 function Board({ admin }: { admin: boolean }) {
+  const shown = pages.filter((p) => admin || !p.admin);
+  const [page, setPage] = useState(admin ? "home" : "orders");
   const client = useQueryClient();
   const orders = useQuery({
     queryKey: ["orders"],
@@ -238,116 +277,132 @@ function Board({ admin }: { admin: boolean }) {
   }, [waiting]);
 
   return (
-    // The bell, the refunds and the live updates stay on whichever tab is open.
-    <Tabs dir="rtl" defaultValue="orders" className="flex min-h-screen flex-col">
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-card px-5 py-3">
-        <h1>
-          <img src={logo} alt="حمرة وجمرة" width={58} height={64} />
-        </h1>
-        <TabsList className="order-last h-12 w-full justify-start overflow-x-auto sm:order-none sm:w-auto">
-          <TabsTrigger
-            value="orders"
-            className="h-10 flex-1 gap-2 px-2 text-base sm:flex-none sm:px-4"
+    // The bell, the refunds and the live updates stay on whichever page is open.
+    <Tabs
+      dir="rtl"
+      value={page}
+      onValueChange={(next) => {
+        setPage(next);
+        window.scrollTo(0, 0);
+      }}
+      className="min-h-screen lg:flex"
+    >
+      <aside className="fixed inset-x-0 bottom-0 z-20 border-t bg-card pb-[env(safe-area-inset-bottom)] lg:sticky lg:top-0 lg:h-screen lg:w-60 lg:shrink-0 lg:border-e lg:border-t-0 lg:p-3">
+        <img
+          src={logo}
+          alt=""
+          width={72}
+          height={80}
+          className="mx-auto mb-5 mt-2 hidden lg:block"
+        />
+        <TabsList
+          aria-label="صفحات اللوحة"
+          className="flex h-auto w-full rounded-none bg-transparent p-1 lg:flex-col lg:gap-1 lg:p-0"
+        >
+          {shown.map(({ value, name, icon: Icon }) => (
+            <TabsTrigger
+              key={value}
+              value={value}
+              className="relative min-h-14 min-w-0 flex-1 flex-col gap-1 px-0 text-xs font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none lg:min-h-11 lg:w-full lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-base"
+            >
+              <Icon aria-hidden className="size-5" />
+              {name}
+              {value === "orders" && waiting > 0 && (
+                <span className="absolute start-[calc(50%+6px)] top-0.5 min-w-5 rounded-full bg-foreground px-1.5 text-center text-xs font-bold leading-5 tabular-nums text-background lg:static lg:ms-auto">
+                  {waiting}
+                </span>
+              )}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
+        <header className="flex min-h-16 flex-wrap items-center gap-x-4 bg-card px-5 py-2">
+          <h1 className="text-xl font-bold">{shown.find((p) => p.value === page)?.name}</h1>
+          <div className="ms-auto flex items-center gap-1">
+            <OpenSwitch />
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-11"
+              aria-label="تسجيل الخروج"
+              title="تسجيل الخروج"
+              onClick={() => void supabase.auth.signOut()}
+            >
+              <LogOut aria-hidden className="size-5 rtl:-scale-x-100" />
+            </Button>
+          </div>
+        </header>
+        {!sound && (
+          <button
+            type="button"
+            onClick={() => void enableSound().then(setSound)}
+            className="flex min-h-12 items-center justify-center gap-2 bg-primary px-4 py-2 font-bold text-primary-foreground"
           >
-            الطلبات
-            {waiting > 0 && (
-              <span className="rounded-full bg-primary px-2 text-sm font-bold tabular-nums text-primary-foreground">
-                {waiting}
-              </span>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="menu" className="h-10 flex-1 px-2 text-base sm:flex-none sm:px-4">
-            القائمة
-          </TabsTrigger>
+            <VolumeX aria-hidden className="size-5" />
+            الصوت متوقف. اضغط هنا لتشغيل تنبيه الطلبات
+          </button>
+        )}
+        {orders.error && (
+          <p
+            role="alert"
+            className="bg-destructive px-5 py-3 font-semibold text-destructive-foreground"
+          >
+            تعذّر تحديث الطلبات. تحقق من الإنترنت، وسنحاول مجددًا تلقائيًا.
+          </p>
+        )}
+        {refunds.map((o) => (
+          <RefundAlert key={o.id} order={o} />
+        ))}
+        <main className="flex-1 p-5">
+          <TabsContent value="orders" className="mt-0 grid gap-5 lg:grid-cols-3">
+            {columns.map(({ status, title, empty }) => {
+              const list = all.filter((o) => o.status === status);
+              return (
+                <section key={status} aria-label={title}>
+                  <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
+                    {status === "new" && list.length > 0 && (
+                      <BellRing aria-hidden className="size-5 text-primary" />
+                    )}
+                    {title}
+                    <span className="tabular-nums text-muted-foreground">{list.length}</span>
+                  </h2>
+                  {list.length === 0 ? (
+                    <p className="rounded-xl border border-dashed p-6 text-center text-muted-foreground">
+                      {orders.isPending ? "جارٍ التحميل" : empty}
+                    </p>
+                  ) : (
+                    <ul className="space-y-3">
+                      {list.map((order) => (
+                        <OrderCard key={order.id} order={order} />
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              );
+            })}
+          </TabsContent>
+          <TabsContent value="menu" className="mt-0">
+            <MenuTab admin={admin} />
+          </TabsContent>
           {admin && (
             <>
-              <TabsTrigger
-                value="sales"
-                className="h-10 flex-1 px-2 text-base sm:flex-none sm:px-4"
-              >
-                المبيعات
-              </TabsTrigger>
-              <TabsTrigger
-                value="settings"
-                className="h-10 flex-1 px-2 text-base sm:flex-none sm:px-4"
-              >
-                الإعدادات
-              </TabsTrigger>
+              <TabsContent value="home" className="mt-0">
+                <DashboardTab />
+              </TabsContent>
+              <TabsContent value="log" className="mt-0">
+                <OrderLogTab />
+              </TabsContent>
+              <TabsContent value="customers" className="mt-0">
+                <CustomersTab />
+              </TabsContent>
+              <TabsContent value="settings" className="mt-0">
+                <Settings />
+              </TabsContent>
             </>
           )}
-        </TabsList>
-        <OpenSwitch />
-        <Button
-          variant="ghost"
-          className="ms-auto h-11"
-          onClick={() => void supabase.auth.signOut()}
-        >
-          تسجيل الخروج
-        </Button>
-      </header>
-      {!sound && (
-        <button
-          type="button"
-          onClick={() => void enableSound().then(setSound)}
-          className="flex min-h-12 items-center justify-center gap-2 bg-primary px-4 font-bold text-primary-foreground"
-        >
-          <VolumeX aria-hidden className="size-5" />
-          الصوت متوقف. اضغط هنا لتشغيل تنبيه الطلبات
-        </button>
-      )}
-      {orders.error && (
-        <p
-          role="alert"
-          className="bg-destructive px-5 py-3 font-semibold text-destructive-foreground"
-        >
-          تعذّر تحديث الطلبات. تحقق من الإنترنت، وسنحاول مجددًا تلقائيًا.
-        </p>
-      )}
-      {refunds.map((o) => (
-        <RefundAlert key={o.id} order={o} />
-      ))}
-      <main className="flex-1 p-5">
-        <TabsContent value="orders" className="mt-0 grid gap-5 lg:grid-cols-3">
-          {columns.map(({ status, title, empty }) => {
-            const list = all.filter((o) => o.status === status);
-            return (
-              <section key={status} aria-label={title}>
-                <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
-                  {status === "new" && list.length > 0 && (
-                    <BellRing aria-hidden className="size-5 text-primary" />
-                  )}
-                  {title}
-                  <span className="tabular-nums text-muted-foreground">{list.length}</span>
-                </h2>
-                {list.length === 0 ? (
-                  <p className="rounded-xl border border-dashed p-6 text-center text-muted-foreground">
-                    {orders.isPending ? "جارٍ التحميل" : empty}
-                  </p>
-                ) : (
-                  <ul className="space-y-3">
-                    {list.map((order) => (
-                      <OrderCard key={order.id} order={order} />
-                    ))}
-                  </ul>
-                )}
-              </section>
-            );
-          })}
-        </TabsContent>
-        <TabsContent value="menu" className="mt-0">
-          <MenuTab admin={admin} />
-        </TabsContent>
-        {admin && (
-          <>
-            <TabsContent value="sales" className="mt-0">
-              <SalesTab />
-            </TabsContent>
-            <TabsContent value="settings" className="mt-0">
-              <Settings />
-            </TabsContent>
-          </>
-        )}
-      </main>
+        </main>
+      </div>
     </Tabs>
   );
 }
@@ -449,7 +504,7 @@ function OrderCard({ order }: { order: Order }) {
   });
   // The app starts the note with this line when the order goes out to a car.
   const [first = "", ...rest] = order.note?.split("\n") ?? [];
-  const toCar = first.startsWith("استلام من السيارة: ") ? first : null;
+  const toCar = first.startsWith(TO_CAR) ? first : null;
   const note = toCar ? rest.join("\n") : order.note;
   const DeliveryIcon = order.fulfilment === "delivery" ? Truck : Store;
 

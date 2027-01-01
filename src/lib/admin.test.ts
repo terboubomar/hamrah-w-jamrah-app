@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { periodStart, sellable, summarise, toHalalas, type Sale } from "./admin";
+import {
+  customersOf,
+  periodStart,
+  sellable,
+  summarise,
+  toCsv,
+  toHalalas,
+  type Sale,
+} from "./admin";
 import { joinCalories, splitCalories, type MenuItem } from "./orders";
 
 const item = (name: string, is_active: boolean, choices: string[] = []) =>
@@ -46,19 +54,63 @@ describe("admin rules", () => {
       calories: 90,
     });
   });
-  it("leaves rejected orders out of the sales", () => {
-    const order = (total: number, status: string, quantity = 1) =>
-      ({ total, status, fulfilment: "pickup", items: [{ name: "صاج", quantity, total }] }) as Sale;
-    expect(
-      summarise([order(1000, "collected", 2), order(2000, "new"), order(9000, "rejected")]),
-    ).toEqual({
-      revenue: 3000,
-      count: 2,
-      average: 1500,
-      delivery: 0,
+  const now = Date.parse("2027-01-02T02:00:00+03:00");
+  const order = (total: number, more: Partial<Sale> = {}) =>
+    ({
+      total,
+      status: "collected",
+      fulfilment: "pickup",
+      note: null,
+      customer_phone: "0500000001",
+      customer_name: "عميل",
+      paid_at: "2027-01-01T20:00:00+03:00",
+      items: [{ name: "صاج", quantity: 1, total }],
+      ...more,
+    }) as Sale;
+
+  it("adds up the dashboard without rejected orders", () => {
+    const result = summarise(
+      [
+        // After midnight, still the same branch day.
+        order(1000, { paid_at: "2027-01-02T01:00:00+03:00" }),
+        order(2000, { status: "new", note: "استلام من السيارة: كامري، لوحة 1" }),
+        order(3000, { fulfilment: "delivery", paid_at: "2026-12-31T20:00:00+03:00" }),
+        order(9000, { status: "rejected" }),
+      ],
+      3,
+      now,
+    );
+    expect(result).toMatchObject({
+      revenue: 6000,
+      count: 3,
+      average: 2000,
+      completed: 2,
+      delivery: 1,
+      car: 1,
+      pickup: 1,
       rejected: 1,
-      best: [{ name: "صاج", quantity: 3, total: 3000 }],
+      best: [{ name: "صاج", quantity: 3, total: 6000 }],
     });
-    expect(summarise([]).average).toBe(0);
+    expect(result.daily.map((d) => [d.total, d.count])).toEqual([
+      [0, 0],
+      [3000, 1],
+      [3000, 2],
+    ]);
+    expect(summarise([], 1, now).average).toBe(0);
+  });
+  it("groups customers by phone", () => {
+    const rows = [
+      order(1000, { customer_name: "الاسم الجديد" }),
+      order(500),
+      order(9000, { status: "rejected" }),
+      order(700, { customer_phone: "0500000002" }),
+    ];
+    expect(customersOf(rows)).toMatchObject([
+      { phone: "0500000001", name: "الاسم الجديد", count: 2, total: 1500 },
+      { phone: "0500000002", count: 1, total: 700 },
+    ]);
+  });
+  it("writes a spreadsheet that cannot run formulas", () => {
+    expect(toCsv([["=1+1", 'قال "نعم"', 5]])).toBe('\uFEFF"\'=1+1","قال ""نعم""","5"');
   });
 });

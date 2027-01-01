@@ -1,4 +1,10 @@
-import type { MenuItem, OrderLine, OrderStatus, PaymentStatus } from "./orders";
+import {
+  TO_CAR,
+  type MenuItem,
+  type OrderLine,
+  type OrderStatus,
+  type PaymentStatus,
+} from "./orders";
 
 // Rules for the admin tabs. Pure code only, like orders.ts.
 
@@ -39,6 +45,7 @@ export type Sale = {
   customer_name: string;
   customer_phone: string;
   fulfilment: "pickup" | "delivery";
+  note: string | null;
   items: OrderLine[];
   total: number;
   status: OrderStatus;
@@ -46,10 +53,15 @@ export type Sale = {
   paid_at: string;
 };
 
+export const isToCar = (order: Pick<Sale, "note">) => Boolean(order.note?.startsWith(TO_CAR));
+
 /** Totals of paid orders. Rejected ones are counted apart, whether or not their refund has finished. */
-export function summarise(orders: Sale[]) {
+export function summarise(orders: Sale[], days: number, now = Date.now()) {
   const sold = orders.filter((o) => o.status !== "rejected");
   const revenue = sold.reduce((sum, o) => sum + o.total, 0);
+  const delivery = sold.filter((o) => o.fulfilment === "delivery").length;
+  const car = sold.filter(isToCar).length;
+
   const items = new Map<string, { name: string; quantity: number; total: number }>();
   for (const line of sold.flatMap((o) => o.items)) {
     const row = items.get(line.name) ?? { name: line.name, quantity: 0, total: 0 };
@@ -57,12 +69,66 @@ export function summarise(orders: Sale[]) {
     row.total += line.total;
     items.set(line.name, row);
   }
+
+  // Oldest first, and a day without sales still has its place.
+  const daily = Array.from({ length: days }, (_, i) => ({
+    day: periodStart(days - i, now).toISOString(),
+    total: 0,
+    count: 0,
+  }));
+  for (const order of sold) {
+    const start = periodStart(1, Date.parse(order.paid_at)).toISOString();
+    const day = daily.find((d) => d.day === start);
+    if (!day) continue;
+    day.total += order.total;
+    day.count++;
+  }
+
   return {
     revenue,
     count: sold.length,
     average: sold.length ? Math.round(revenue / sold.length) : 0,
-    delivery: sold.filter((o) => o.fulfilment === "delivery").length,
+    completed: sold.filter((o) => o.status === "collected").length,
+    delivery,
+    car,
+    pickup: sold.length - delivery - car,
     rejected: orders.length - sold.length,
     best: [...items.values()].sort((a, b) => b.quantity - a.quantity).slice(0, 10),
+    daily,
   };
+}
+
+/** One row per phone number, latest buyer first. Expects the newest order first. */
+export function customersOf(
+  orders: Pick<Sale, "customer_name" | "customer_phone" | "status" | "total" | "paid_at">[],
+) {
+  const rows = new Map<
+    string,
+    { phone: string; name: string; count: number; total: number; last: string }
+  >();
+  for (const o of orders) {
+    if (o.status === "rejected") continue;
+    const row = rows.get(o.customer_phone) ?? {
+      phone: o.customer_phone,
+      name: o.customer_name,
+      count: 0,
+      total: 0,
+      last: o.paid_at,
+    };
+    row.count++;
+    row.total += o.total;
+    rows.set(o.customer_phone, row);
+  }
+  return [...rows.values()];
+}
+
+/** A file Excel opens. Customers type some of this text, so nothing in it may run as a formula. */
+export function toCsv(rows: (string | number)[][]) {
+  const cell = (value: string | number) => {
+    const text =
+      typeof value === "string" && /^[=+\-@\t\r]/.test(value) ? `'${value}` : String(value);
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+  // The mark at the start makes Excel read Arabic correctly.
+  return "\uFEFF" + rows.map((row) => row.map(cell).join(",")).join("\r\n");
 }
