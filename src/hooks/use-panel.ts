@@ -1,5 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
-import { useEffect, useInsertionEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useInsertionEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import { store, stored } from "@/lib/storage";
@@ -11,8 +11,30 @@ export const useOnline = () =>
     () => onlineManager.isOnline(),
   );
 
-export const saveFailed = (text = "لم يُحفظ التغيير. حاول مرة أخرى.") =>
-  toast.error(onlineManager.isOnline() ? text : "لا يوجد اتصال بالإنترنت، ولم يُحفظ التغيير.");
+type Failure = { id: number; text: string; at: number };
+let failures: Failure[] = [];
+const failureReaders = new Set<() => void>();
+const setFailures = (next: Failure[]) => {
+  failures = next;
+  failureReaders.forEach((run) => run());
+};
+/** What did not work lately. A message on the screen is easy to miss in a rush, so the bell keeps it. */
+export const useFailures = () =>
+  useSyncExternalStore(
+    (run) => {
+      failureReaders.add(run);
+      return () => failureReaders.delete(run);
+    },
+    () => failures,
+  );
+export const clearFailures = () => setFailures([]);
+
+export function saveFailed(text = "لم يُحفظ التغيير. حاول مرة أخرى.") {
+  const said = onlineManager.isOnline() ? text : "لا يوجد اتصال بالإنترنت، ولم يُحفظ التغيير.";
+  toast.error(said);
+  const at = Date.now();
+  setFailures([{ id: (failures[0]?.id ?? 0) + 1, text: said, at }, ...failures].slice(0, 5));
+}
 
 const unsaved = new Set<{ name: string }>();
 const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -77,4 +99,55 @@ export function useAppearance() {
       set(next);
     },
   ] as const;
+}
+
+// One clock for every timer on the screen. It follows the server, because a tablet's own clock can be wrong.
+let skew = 0;
+/** `sent` and `received` are this device's times around the request. */
+export function setServerTime(server: number, sent: number, received: number) {
+  const found = server - (sent + received) / 2;
+  // Less than that is only the network.
+  if (Math.abs(found - skew) > 1500) skew = found;
+}
+export const toServerTime = (device: number) => device + skew;
+
+const ticking = new Set<() => void>();
+let timer: ReturnType<typeof setInterval> | undefined;
+const tick = () => ticking.forEach((run) => run());
+function onTick(run: () => void) {
+  ticking.add(run);
+  if (!timer) {
+    timer = setInterval(tick, 1000);
+    // A sleeping device stops the interval, so it catches up as soon as the page is seen again.
+    document.addEventListener("visibilitychange", tick);
+  }
+  return () => {
+    ticking.delete(run);
+    if (ticking.size) return;
+    clearInterval(timer);
+    timer = undefined;
+    document.removeEventListener("visibilitychange", tick);
+  };
+}
+/** The time now, changing every `step` milliseconds. */
+export const useNow = (step = 1000) =>
+  useSyncExternalStore(
+    onTick,
+    () => Math.floor(toServerTime(Date.now()) / step) * step,
+    () => 0,
+  );
+
+/** True while the element has at least this width, whatever the size of the window. */
+export function useWide(least: number) {
+  const [wide, setWide] = useState(false);
+  const ref = useCallback(
+    (element: HTMLElement | null) => {
+      if (!element) return;
+      const look = new ResizeObserver(() => setWide(element.offsetWidth >= least));
+      look.observe(element);
+      return () => look.disconnect();
+    },
+    [least],
+  );
+  return [ref, wide] as const;
 }

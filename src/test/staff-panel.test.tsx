@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { Cashier } from "@/components/cashier";
-import { APPEARANCE_SCRIPT, unsavedWork } from "@/hooks/use-panel";
+import { APPEARANCE_SCRIPT, clearFailures, unsavedWork } from "@/hooks/use-panel";
 import { ring } from "@/lib/alarm";
 import type { Role } from "@/lib/admin";
 
@@ -15,6 +15,14 @@ const server = vi.hoisted(() => ({
   holdFails: false,
   calls: [] as string[],
   live: () => {},
+  link: (_status: string) => {},
+  settings: {} as Record<string, unknown>,
+  moved: [] as Record<string, unknown>[],
+  moveFails: "",
+  branch: [] as Record<string, unknown>[],
+  branchFails: "",
+  /** The width of the page beside the menu. */
+  width: 0,
   take: null as null | (() => void),
 }));
 
@@ -35,15 +43,12 @@ vi.mock("@/integrations/supabase/client", () => {
         error: null,
       }),
       single: async () => ({
-        data:
-          table === "store_settings"
-            ? { is_open: true, delivery_enabled: true, delivery_fee: 1400 }
-            : null,
+        data: table === "store_settings" ? { ...server.settings } : null,
         error: null,
       }),
       then: (done: (value: unknown) => unknown) =>
         Promise.resolve({
-          data: asked["customer_phone"] ? [] : [...list()],
+          data: asked["customer_phone"] || table === "order_events" ? [] : [...list()],
           count: 0,
           error: null,
         }).then(done),
@@ -54,7 +59,7 @@ vi.mock("@/integrations/supabase/client", () => {
   };
   const channel = {
     on: (_type: string, _filter: unknown, run: () => void) => ((server.live = run), channel),
-    subscribe: (run: (status: string) => void) => (run("SUBSCRIBED"), channel),
+    subscribe: (run: (status: string) => void) => ((server.link = run), run("SUBSCRIBED"), channel),
   };
   return {
     supabase: {
@@ -86,9 +91,18 @@ const categories = [{ id: "c1", name: "الساندوتشات", is_active: true 
 
 vi.mock("@/lib/cashier.functions", () => ({
   checkStaff: async () => ({ role: server.role }),
-  confirmRecentPaymentsFn: async () => ({ paid: 0 }),
+  confirmRecentPaymentsFn: async () => ({ paid: 0, now: Date.now() }),
+  setBranchFn: async ({ data }: { data: Record<string, unknown> }) => {
+    server.branch.push(data);
+    if (server.branchFails) throw new Error(server.branchFails);
+    return { ok: true };
+  },
   retryRefundFn: async () => ({ refunded: true }),
-  moveOrderFn: async () => ({ refunded: true }),
+  moveOrderFn: async ({ data }: { data: Record<string, unknown> }) => {
+    server.moved.push(data);
+    if (server.moveFails) throw new Error(server.moveFails);
+    return { refunded: true };
+  },
   setStoreOpenFn: async () => ({ ok: true }),
   textLinkFn: async () => "sent",
   createOrderFn: async () => {
@@ -139,6 +153,7 @@ vi.mock("@/lib/admin.functions", () => ({
     ],
   }),
   updateItemFn: async () => ({ ok: true }),
+  updateOperationsFn: async () => ({ ok: true }),
   updateDeliveryFn: async () => ({ ok: true }),
   setItemAvailableFn: async () => ({ ok: true }),
   setCategoryActiveFn: async () => ({ ok: true }),
@@ -226,11 +241,15 @@ beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      observe() {}
+      constructor(private run: () => void) {}
+      observe(element: Element) {
+        if (element.id === "main") this.run();
+      }
       unobserve() {}
       disconnect() {}
     },
   );
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => server.width);
   Element.prototype.scrollIntoView = () => {};
   Element.prototype.hasPointerCapture = () => false;
   Object.assign(server, {
@@ -239,7 +258,14 @@ beforeEach(() => {
     holdFails: false,
     calls: [],
     take: null,
+    settings: { is_open: true, delivery_enabled: true, delivery_fee: 1400 },
+    moved: [],
+    moveFails: "",
+    branch: [],
+    branchFails: "",
+    width: 0,
   });
+  clearFailures();
   vi.mocked(ring).mockClear();
 });
 afterEach(() => {
@@ -574,10 +600,224 @@ describe("live orders", () => {
     await screen.findByRole("link", { name: /1042/ });
     act(() => onlineManager.setOnline(false));
     expect(await screen.findByText(/لا يوجد اتصال بالإنترنت\. لن تصلك/)).toBeInTheDocument();
-    expect(screen.getByText("غير متصل")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "حالة الاتصال: غير متصل" })).toBeVisible();
     server.orders = [...server.orders, order("9", 1050)];
     act(() => onlineManager.setOnline(true));
     expect(await screen.findByRole("link", { name: /1050/ })).toBeInTheDocument();
     expect(screen.queryByText(/لن تصلك/)).toBeNull();
+  });
+});
+
+const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
+const row = (number: number) =>
+  screen.queryByRole("link", { name: new RegExp(`^الطلب ${number}`) });
+const inDetails = () => within(screen.getByRole("region", { name: "تفاصيل الطلب" }));
+const modes = { branch_load: "normal", paused_until: null, branch_at: null, operations: {} };
+/** jsdom does not follow a link by itself. */
+const openOrder = (id: string) => act(() => void (window.location.hash = `order=${id}`));
+
+describe("the order workspace", () => {
+  beforeEach(() => {
+    server.orders = [order("1", 1042), order("2", 1041, "accepted")];
+  });
+
+  test("a wide screen shows the queue and the open order together", async () => {
+    server.width = 1100;
+    await open("cashier");
+    expect(await screen.findByText("اختر طلبًا لعرض التفاصيل")).toBeVisible();
+    openOrder("1");
+    expect(await inDetails().findByRole("heading", { name: "طلب رقم 1042" })).toBeVisible();
+    expect(row(1041)).toBeVisible();
+    expect(row(1042)).toHaveAttribute("aria-current", "true");
+  });
+
+  test("a narrow screen shows one at a time, and back returns to the list", async () => {
+    server.width = 390;
+    await open("cashier");
+    await screen.findByText("عميل 1042");
+    openOrder("1");
+    await screen.findByRole("heading", { name: "طلب رقم 1042" });
+    expect(row(1041)).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "رجوع" }));
+    await waitFor(() => expect(row(1041)).toBeVisible());
+  });
+
+  test("a new order never takes the place of the open one", async () => {
+    server.width = 1100;
+    await open("cashier", "#order=2");
+    await inDetails().findByRole("heading", { name: "طلب رقم 1041" });
+    server.orders = [...server.orders, order("3", 1043)];
+    act(() => server.live());
+    await waitFor(() => expect(row(1043)).toBeVisible());
+    expect(inDetails().getByRole("heading", { name: "طلب رقم 1041" })).toBeVisible();
+  });
+
+  test("an order finished on another device stays open, with its new state", async () => {
+    server.width = 1100;
+    await open("cashier", "#order=2");
+    await inDetails().findByRole("button", { name: "الطلب جاهز" });
+    server.orders = [
+      order("1", 1042),
+      { ...order("2", 1041, "collected"), accepted_at: ago(60), closed_at: ago(1) },
+    ];
+    act(() => server.live());
+    expect(await inDetails().findByText("مكتمل")).toBeVisible();
+    expect(inDetails().queryByRole("button", { name: "الطلب جاهز" })).toBeNull();
+  });
+
+  test("filters stay while another page is open, and one press clears them", async () => {
+    await open("admin", "#orders");
+    await screen.findByText("عميل 1042");
+    type("رقم الطلب أو الجوال أو الاسم", "1041");
+    expect(row(1042)).toBeNull();
+    goTo("الإعدادات");
+    await title("الإعدادات");
+    goTo("الطلبات");
+    await title("الطلبات");
+    expect(row(1042)).toBeNull();
+    press("إظهار كل الطلبات");
+    expect(row(1042)).toBeVisible();
+  });
+
+  test("the arrows walk the queue and Escape closes the order", async () => {
+    server.width = 1100;
+    await open("cashier", "#order=1");
+    await inDetails().findByRole("heading", { name: "طلب رقم 1042" });
+    row(1042)!.focus();
+    fireEvent.keyDown(row(1042)!, { key: "ArrowDown" });
+    expect(row(1041)).toHaveFocus();
+    // In a field the key belongs to the field.
+    fireEvent.keyDown(screen.getByLabelText("رقم الطلب أو الجوال أو الاسم"), { key: "Escape" });
+    expect(window.location.hash).toBe("#order=1");
+    fireEvent.keyDown(row(1041)!, { key: "Escape" });
+    expect(await screen.findByText("اختر طلبًا لعرض التفاصيل")).toBeVisible();
+  });
+
+  test("the line between the panes moves with the keyboard and is remembered", async () => {
+    server.width = 1100;
+    const first = await open("cashier");
+    fireEvent.keyDown(await screen.findByRole("separator"), { key: "ArrowLeft" });
+    expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "46");
+    first.unmount();
+    await open("cashier");
+    expect(await screen.findByRole("separator")).toHaveAttribute("aria-valuenow", "46");
+  });
+});
+
+describe("timers", () => {
+  test("a late order says so, and catches up after the device slept", async () => {
+    server.orders = [{ ...order("2", 1041, "accepted"), paid_at: ago(400), accepted_at: ago(300) }];
+    await open("cashier");
+    expect(await screen.findByText(/^0(4:59|5:0\d)$/)).toBeVisible();
+    const slept = Date.now() + 8 * 60_000;
+    vi.spyOn(Date, "now").mockImplementation(() => slept);
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(screen.getByText(/^1(2:59|3:0\d)$/)).toBeVisible();
+    expect(document.querySelector("[data-health=late]")).toHaveTextContent("متأخر");
+  });
+});
+
+describe("money and two devices", () => {
+  const unpaid = { ...order("4", 1039, "ready"), payment_id: "at_pickup", ready_at: ago(30) };
+
+  test("cash is recorded only after a second, clear yes", async () => {
+    server.orders = [unpaid];
+    await open("cashier", "#order=4");
+    expect(await screen.findByText(/يجب تحصيل المبلغ عند الاستلام/)).toHaveTextContent("11 ر.س");
+    press("تأكيد الاستلام والتحصيل");
+    expect(server.moved).toEqual([]);
+    fireEvent.click(await screen.findByRole("button", { name: "نعم، استلمت المبلغ" }));
+    await waitFor(() => expect(server.moved).toEqual([{ id: "4", to: "collected" }]));
+  });
+
+  test("the second device hears that the first was faster", async () => {
+    server.moveFails = "order_changed";
+    await open("cashier");
+    fireEvent.click(await screen.findByRole("button", { name: "قبول الطلب" }));
+    expect(await screen.findByText("تم تحديث الطلب من جهاز آخر")).toBeInTheDocument();
+  });
+
+  test("any other failure is said, and kept behind the bell", async () => {
+    server.moveFails = "no answer";
+    await open("cashier");
+    fireEvent.click(await screen.findByRole("button", { name: "قبول الطلب" }));
+    expect(await screen.findByText(/لم يُحفظ التغيير/)).toBeInTheDocument();
+    press(/^التنبيهات، 2/);
+    expect(
+      await within(await screen.findByRole("dialog", { name: "التنبيهات" })).findByText(
+        /لم يُحفظ التغيير/,
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "قبول الطلب", hidden: true })).toBeEnabled();
+  });
+
+  test("the call center reads an order but cannot move it", async () => {
+    server.orders = [unpaid];
+    server.width = 1100;
+    await open("agent", "#order=4");
+    await inDetails().findByRole("heading", { name: "طلب رقم 1039" });
+    for (const name of ["تأكيد الاستلام والتحصيل", "إلغاء الطلب"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+});
+
+describe("the branch state", () => {
+  test("only open and closed while the database has no more", async () => {
+    await open("admin", "#settings");
+    await screen.findByText("رسوم التوصيل (ر.س)");
+    expect(screen.queryByRole("button", { name: /الفرع:/ })).toBeNull();
+    expect(screen.queryByText("إعدادات التشغيل")).toBeNull();
+    expect(screen.getByText("نستقبل")).toBeVisible();
+  });
+
+  test("a pause needs a reason, and sends what this screen saw", async () => {
+    server.settings = { ...server.settings, ...modes, branch_at: "2027-01-02T10:00:00+00:00" };
+    await open("cashier");
+    fireEvent.click(await screen.findByRole("button", { name: /الفرع:/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: "متوقف مؤقتًا" }));
+    fireEvent.click(screen.getByRole("radio", { name: "15 دقيقة" }));
+    press("إيقاف الاستقبال");
+    expect(await screen.findByText("اختر سبب الإيقاف أو اكتبه.")).toBeVisible();
+    expect(server.branch).toEqual([]);
+    fireEvent.click(screen.getByRole("radio", { name: "صيانة" }));
+    press("إيقاف الاستقبال");
+    await waitFor(() =>
+      expect(server.branch).toEqual([
+        { mode: "paused", minutes: 15, reason: "صيانة", seen: "2027-01-02T10:00:00+00:00" },
+      ]),
+    );
+  });
+
+  test("another device's decision is not overwritten", async () => {
+    server.settings = { ...server.settings, ...modes };
+    server.branchFails = "branch_changed";
+    await open("cashier");
+    fireEvent.click(await screen.findByRole("button", { name: /الفرع:/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: "مزدحم" }));
+    press("تطبيق");
+    expect(await screen.findByText(/تم تغيير حالة الفرع من جهاز آخر/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "إغلاق" })[0]!);
+  });
+
+  test("limits out of order cannot be saved", async () => {
+    server.settings = { ...server.settings, ...modes };
+    await open("admin", "#settings");
+    const target = await screen.findByRole("textbox", { name: "وقت التحضير المتوقع الهدف" });
+    fireEvent.change(target, { target: { value: "-4" } });
+    expect(screen.getByText(/اكتب أرقامًا تزيد من الهدف/)).toBeVisible();
+    fireEvent.change(target, { target: { value: "١٠" } });
+    expect(screen.queryByText(/اكتب أرقامًا تزيد من الهدف/)).toBeNull();
+  });
+});
+
+describe("the live link", () => {
+  test("says when live updates stop, and reads again what it missed", async () => {
+    await open("cashier");
+    await screen.findByText("عميل 1042");
+    act(() => server.link("CHANNEL_ERROR"));
+    expect(screen.getByRole("button", { name: "حالة الاتصال: جارٍ إعادة الاتصال" })).toBeVisible();
+    server.orders = [...server.orders, order("9", 1050)];
+    act(() => server.link("SUBSCRIBED"));
+    expect(await screen.findByText("عميل 1050")).toBeVisible();
   });
 });

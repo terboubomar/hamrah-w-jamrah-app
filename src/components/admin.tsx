@@ -68,6 +68,7 @@ import {
   updateDeliveryFn,
   updateItemFn,
 } from "@/lib/admin.functions";
+import type { BranchRow } from "@/lib/operations";
 import { AT_PICKUP, formatSar } from "@/lib/orders";
 
 type Menu = Awaited<ReturnType<typeof fullMenuFn>>;
@@ -541,7 +542,7 @@ function DailyChart({ daily }: { daily: Daily }) {
 const states = { all: "كل الحالات", open: "نشط", collected: "مكتمل", rejected: "مرفوض" };
 const types = { all: "كل أنواع الطلبات", ...orderTypes };
 
-function Filter<T extends string>({
+export function Filter<T extends string>({
   label,
   options,
   value,
@@ -837,7 +838,7 @@ export function CustomersTab() {
   );
 }
 
-export type StoreSettings = { is_open: boolean; delivery_enabled: boolean; delivery_fee: number };
+export type StoreSettings = BranchRow & { delivery_enabled: boolean; delivery_fee: number };
 
 export function SettingsTab({ settings }: { settings: StoreSettings }) {
   const client = useQueryClient();

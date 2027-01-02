@@ -271,3 +271,27 @@
     backdrop-filter: none;
   }
 }
+
+/* An open order prints as a receipt, without the page around it. */
+@media print {
+  @page {
+    margin: 4mm;
+  }
+  body:has(> [data-receipt]) > :not([data-receipt]) {
+    display: none;
+  }
+  /* No grey page behind the receipt: it would be printed as ink. */
+  :root:has([data-receipt]),
+  body:has(> [data-receipt]) {
+    background: white;
+  }
+  [data-receipt] {
+    width: 100%;
+    max-width: 72mm;
+    margin-inline: auto;
+    background: white;
+    color: black;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+}

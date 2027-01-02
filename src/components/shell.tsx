@@ -9,8 +9,6 @@ import {
   PanelRight,
   Volume2,
   VolumeX,
-  Wifi,
-  WifiOff,
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -37,9 +35,26 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { useAppearance, useMedia, type Appearance } from "@/hooks/use-panel";
+import { Switch } from "@/components/ui/switch";
+import {
+  clearFailures,
+  toServerTime,
+  useAppearance,
+  useFailures,
+  useMedia,
+  useNow,
+  type Appearance,
+} from "@/hooks/use-panel";
 import { roleNames, type Role } from "@/lib/admin";
 import { ring } from "@/lib/alarm";
+import {
+  formatSpan,
+  linkState,
+  noticesOf,
+  type Notice,
+  type Operations,
+  type QueueOrder,
+} from "@/lib/operations";
 import { store, stored } from "@/lib/storage";
 
 export type Page = { value: string; name: string; icon: LucideIcon; group: string };
@@ -60,6 +75,7 @@ export function AdminShell({
   title,
   action,
   controls,
+  fill = false,
   children,
   ...nav
 }: Nav & {
@@ -69,6 +85,8 @@ export function AdminShell({
   title: string;
   action?: ReactNode;
   controls: ReactNode;
+  /** The page is as high as the screen, and its panes scroll by themselves. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   // A tablet starts with the narrow menu. Whoever presses the button decides after that.
@@ -94,7 +112,11 @@ export function AdminShell({
         انتقل إلى المحتوى
       </a>
       <AdminSidebar {...nav} wide={wide} />
-      <div className="flex min-w-0 flex-1 flex-col pb-20 @container md:pb-0 print:pb-0">
+      <div
+        className={`flex min-w-0 flex-1 flex-col pb-20 @container md:pb-0 print:pb-0 ${
+          fill ? "h-dvh overflow-hidden print:h-auto print:overflow-visible" : ""
+        }`}
+      >
         <AdminHeader title={title} action={action} wide={wide} toggle={toggle}>
           {controls}
         </AdminHeader>
@@ -323,40 +345,158 @@ function MobileNav({ pages, page, waiting }: Nav) {
 }
 
 const links = {
-  live: { tone: "good", name: "متصل", icon: Wifi },
-  slow: { tone: "warning", name: "يعيد الاتصال", icon: Wifi },
-  off: { tone: "bad", name: "غير متصل", icon: WifiOff },
+  live: { tone: "good", name: "متصل" },
+  weak: { tone: "warning", name: "الاتصال ضعيف" },
+  again: { tone: "warning", name: "جارٍ إعادة الاتصال" },
+  stale: { tone: "bad", name: "بيانات قديمة" },
+  off: { tone: "bad", name: "غير متصل" },
 } as const;
 
-/** live: orders arrive at once. slow: the list still refreshes every 30 seconds. */
-export function ConnectionStatus({ link }: { link: keyof typeof links }) {
+/** How fresh the orders are, and which part is missing when they are not. */
+export function ConnectionStatus({
+  online,
+  live,
+  failed,
+  updatedAt,
+  took,
+  retry,
+}: {
+  online: boolean;
+  live: boolean;
+  failed: boolean;
+  /** This device's time of the last good answer. 0 before the first one. */
+  updatedAt: number;
+  took: number;
+  retry: () => void;
+}) {
+  const now = useNow();
+  const age = updatedAt ? Math.max(0, now - toServerTime(updatedAt)) : 0;
+  const link = linkState({ online, live, failed, age, took });
   const { tone, name } = links[link];
+  const since = formatSpan(Math.floor(age / 1000));
+  const parts = [
+    ["الإنترنت", online, online ? "متصل" : "منقطع"],
+    ["الخادم", !failed && online, failed || !online ? "لا يرد" : took > 3000 ? "بطيء" : "يرد"],
+    ["وصول الطلب فورًا", live && online, live && online ? "يعمل" : "متوقف، نحدّث كل 30 ثانية"],
+  ] as const;
   return (
-    <p
-      role="status"
-      className={`px-2 font-semibold ${link === "live" ? "@max-4xl:sr-only" : "@max-md:sr-only"}`}
-    >
-      <StatusIndicator tone={tone} className="whitespace-nowrap">
+    <>
+      {/* Only the state is announced. The seconds would never stop talking. */}
+      <span role="status" className="sr-only">
         {name}
-      </StatusIndicator>
-    </p>
+      </span>
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            variant="ghost"
+            aria-label={`حالة الاتصال: ${name}`}
+            className={`px-2 ${link === "live" ? "@max-4xl:hidden" : ""}`}
+          >
+            <StatusIndicator tone={tone} className="whitespace-nowrap font-semibold tabular-nums">
+              {link === "stale" ? (
+                <>
+                  <span className="@max-3xl:hidden">آخر تحديث </span>منذ {since}
+                </>
+              ) : (
+                <span className={link === "off" ? "" : "@max-md:sr-only"}>{name}</span>
+              )}
+            </StatusIndicator>
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          dir="rtl"
+          aria-label="حالة الاتصال"
+          collisionPadding={12}
+          className="w-[min(20rem,calc(100vw-1.5rem))] space-y-3 p-4"
+        >
+          <h2 className="text-lg font-bold">{name}</h2>
+          <dl className="space-y-2">
+            {parts.map(([part, good, text]) => (
+              <div key={part} className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{part}</dt>
+                <dd>
+                  <StatusIndicator tone={good ? "good" : "bad"} className="font-semibold">
+                    {text}
+                  </StatusIndicator>
+                </dd>
+              </div>
+            ))}
+            <div className="flex justify-between gap-4">
+              <dt className="text-muted-foreground">آخر تحديث للطلبات</dt>
+              <dd className="text-sm font-semibold tabular-nums">
+                {updatedAt ? `منذ ${since}` : "لم يصل بعد"}
+              </dd>
+            </div>
+          </dl>
+          <Button variant="outline" className="w-full" onClick={retry}>
+            تحديث الآن
+          </Button>
+        </PopoverContent>
+      </Popover>
+    </>
   );
 }
 
-type Notice = { id: string; text: string; detail: string; urgent: boolean };
-
-/** What waits for an answer now, and the bell's sound. Nothing here is kept after it is answered. */
-export function NotificationCentre({
-  notices,
-  sound,
-  turnOn,
-}: {
-  notices: Notice[];
+export type AlertChoices = {
   sound: boolean;
   turnOn: () => void;
-}) {
+  delays: boolean;
+  setDelays: (on: boolean) => void;
+};
+
+/** On this device only. New orders and money that was not returned cannot be switched off. */
+export function AlertSettings({ sound, turnOn, delays, setDelays }: AlertChoices) {
+  return (
+    <div className="space-y-1">
+      <div className="flex min-h-11 items-center gap-2">
+        {sound ? (
+          <Volume2 aria-hidden className="size-5 text-success" />
+        ) : (
+          <VolumeX aria-hidden className="size-5 text-destructive" />
+        )}
+        <span className="flex-1 font-semibold">{sound ? "الصوت يعمل" : "الصوت متوقف"}</span>
+        <Button variant="ghost" className="text-brand" onClick={sound ? ring : turnOn}>
+          {sound ? "تجربة الصوت" : "تشغيل"}
+        </Button>
+      </div>
+      <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 font-semibold">
+        تنبيه تأخر التحضير
+        <Switch dir="ltr" checked={delays} onCheckedChange={setDelays} />
+      </label>
+    </div>
+  );
+}
+
+/** What waits for an answer now, what failed, and the bell's sound. */
+export function NotificationCentre({
+  orders,
+  ops,
+  extra,
+  show,
+  ...alerts
+}: {
+  orders: QueueOrder[];
+  ops: Operations;
+  /** About the branch or the connection, not about one order. */
+  extra: Notice[];
+  /** Shows a group of orders in the list. */
+  show: (only: NonNullable<Notice["only"]>) => void;
+} & AlertChoices) {
   const [open, setOpen] = useState(false);
-  const Icon = notices.length ? BellRing : Bell;
+  const now = useNow(5000);
+  const failures = useFailures();
+  const notices = [...extra, ...noticesOf(orders, now, ops, alerts.delays)];
+  const count = notices.length + failures.length;
+  const Icon = count ? BellRing : Bell;
+  const look = "block min-h-11 w-full rounded-lg px-3 py-2 text-start";
+  const text = (n: Pick<Notice, "text" | "detail" | "urgent">) => (
+    <>
+      <span className={`block font-semibold tabular-nums ${n.urgent ? "text-destructive" : ""}`}>
+        {n.text}
+      </span>
+      <span className="block text-sm text-muted-foreground">{n.detail}</span>
+    </>
+  );
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -364,11 +504,11 @@ export function NotificationCentre({
           variant="ghost"
           size="icon"
           className="relative"
-          aria-label={notices.length ? `التنبيهات، ${notices.length} تنتظرك` : "التنبيهات"}
+          aria-label={count ? `التنبيهات، ${count} تنتظرك` : "التنبيهات"}
           title="التنبيهات"
         >
           <Icon aria-hidden className="!size-5" />
-          {notices.length > 0 && <Count count={notices.length} className="absolute end-0 top-0" />}
+          {count > 0 && <Count count={count} className="absolute end-0 top-0" />}
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -379,36 +519,54 @@ export function NotificationCentre({
         className="w-[min(22rem,calc(100vw-1.5rem))] p-2"
       >
         <h2 className="px-3 py-2 text-lg font-bold">التنبيهات</h2>
-        {notices.length === 0 ? (
+        {count === 0 ? (
           <p className="px-3 pb-3 text-muted-foreground">لا يوجد طلب ينتظر ردك.</p>
         ) : (
           <ul className="max-h-[50vh] overflow-y-auto">
             {notices.map((n) => (
               <li key={n.id}>
-                <a
-                  href={`#order=${n.id}`}
-                  onClick={() => setOpen(false)}
-                  className="block min-h-11 rounded-lg px-3 py-2 hover:bg-accent"
-                >
-                  <span className={`block font-semibold ${n.urgent ? "text-destructive" : ""}`}>
-                    {n.text}
-                  </span>
-                  <span className="block text-sm text-muted-foreground">{n.detail}</span>
-                </a>
+                {n.order ? (
+                  <a
+                    href={`#order=${n.order}`}
+                    onClick={() => setOpen(false)}
+                    className={`${look} hover:bg-accent`}
+                  >
+                    {text(n)}
+                  </a>
+                ) : n.only ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      show(n.only!);
+                    }}
+                    className={`${look} cursor-pointer hover:bg-accent`}
+                  >
+                    {text(n)}
+                  </button>
+                ) : (
+                  <div className={look}>{text(n)}</div>
+                )}
+              </li>
+            ))}
+            {failures.map((f) => (
+              <li key={`failed-${f.id}`} className={look}>
+                {text({
+                  text: f.text,
+                  detail: `منذ ${formatSpan(Math.max(0, Math.floor((now - toServerTime(f.at)) / 1000)))}`,
+                  urgent: true,
+                })}
               </li>
             ))}
           </ul>
         )}
-        <div className="mt-1 flex items-center gap-2 border-t px-3 pt-2">
-          {sound ? (
-            <Volume2 aria-hidden className="size-5 text-success" />
-          ) : (
-            <VolumeX aria-hidden className="size-5 text-destructive" />
-          )}
-          <span className="flex-1 font-semibold">{sound ? "الصوت يعمل" : "الصوت متوقف"}</span>
-          <Button variant="ghost" className="text-brand" onClick={sound ? ring : turnOn}>
-            {sound ? "تجربة الصوت" : "تشغيل"}
+        {failures.length > 0 && (
+          <Button variant="ghost" className="w-full" onClick={clearFailures}>
+            مسح ما لم يُحفظ
           </Button>
+        )}
+        <div className="mt-1 border-t px-3 pt-2">
+          <AlertSettings {...alerts} />
         </div>
       </PopoverContent>
     </Popover>

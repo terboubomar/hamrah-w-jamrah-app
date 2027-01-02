@@ -29,6 +29,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
     create publication supabase_realtime;`);
   await db.exec(readFileSync("database/schema.sql", "utf8"));
+  await db.exec(readFileSync("database/operations.sql", "utf8"));
   await db.exec(`insert into auth.users values ('${staff}'), ('${other}');
     insert into public.staff (user_id) values ('${staff}');`);
 }, 30_000);
@@ -75,6 +76,55 @@ describe("database/schema.sql", () => {
     expect(await as("service_role", null, q)).toHaveLength(0);
     await expect(as("anon", null, q)).rejects.toThrow(/permission denied/);
     await expect(as("authenticated", staff, q)).rejects.toThrow(/permission denied/);
+  });
+  it("keeps the order history readable by staff and written by the server only", async () => {
+    const q = "select actor from public.order_events";
+    const add = `insert into public.order_events (order_id, event, actor)
+      select id, 'accepted', 'سارة' from public.orders limit 1`;
+    await as("service_role", null, add);
+    expect(await as("authenticated", staff, q)).toEqual([{ actor: "سارة" }]);
+    expect(await as("authenticated", other, q)).toHaveLength(0);
+    await expect(as("authenticated", staff, add)).rejects.toThrow(/permission denied/);
+    for (const change of [
+      "update public.order_events set actor = 'x'",
+      "delete from public.order_events",
+    ])
+      await expect(as("service_role", null, change)).rejects.toThrow(/permission denied/);
+  });
+  it("lets only the first of two devices change the branch", async () => {
+    const pause = "update public.store_settings set is_open = false, branch_at = now()";
+    const first = `${pause} where branch_at is null returning to_json(branch_at) #>> '{}' as seen`;
+    const [saved] = await as<{ seen: string }>("service_role", null, first);
+    expect(await as("service_role", null, first)).toHaveLength(0);
+    // The next decision sends back the time it saw, as the API wrote it.
+    const next = `${pause} where branch_at = '${saved!.seen}' returning id`;
+    expect(await as("service_role", null, next)).toHaveLength(1);
+  });
+  it("moves, collects and rejects an order once, however many devices try", async () => {
+    const [row] = await as<{ id: string }>(
+      "service_role",
+      null,
+      insert()
+        .replace("total)", "total, payment_status, payment_id)")
+        .replace("1500, 1500)", "1500, 1500, 'paid', 'at_pickup')"),
+    );
+    // The same condition as moveOrder in orders.server.ts.
+    const move = (to: string, from: string) =>
+      as(
+        "service_role",
+        null,
+        `update public.orders set status = '${to}' where id = '${row!.id}'
+          and payment_status = 'paid' and status = '${from}' returning id`,
+      );
+    for (const [to, from] of [
+      ["accepted", "new"],
+      ["ready", "accepted"],
+      ["collected", "ready"],
+    ] as const) {
+      expect(await move(to, from)).toHaveLength(1);
+      expect(await move(to, from)).toHaveLength(0);
+    }
+    expect(await move("rejected", "ready")).toHaveLength(0);
   });
   it("never moves an unpaid order forward", async () => {
     await expect(as("service_role", null, insert(", 'accepted'"))).rejects.toThrow(/check/);

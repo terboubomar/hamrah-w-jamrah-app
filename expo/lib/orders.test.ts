@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Menu, MenuItem } from "./api";
-import { joinNote, removable, splitNote } from "./orders";
+import { branchNotice, joinNote, removable, splitNote } from "./orders";
 
 const item = (description: string, category_id = "s") => ({ category_id, description, options: [] }) as unknown as MenuItem;
 const menu = {
@@ -43,5 +43,22 @@ describe("what a customer leaves out", () => {
     expect(splitNote("بدون جبن", parts)).toEqual({ without: [], text: "بدون جبن" });
     expect(splitNote("", parts)).toEqual({ without: [], text: "" });
     expect(joinNote([], "")).toBe("");
+  });
+});
+
+describe("what the customer is told about the branch", () => {
+  const settings = { is_open: true, delivery_enabled: true, delivery_fee: 1400 };
+  it("says nothing on an ordinary day, also to an older server", () => {
+    expect(branchNotice(settings)).toBeNull();
+    expect(branchNotice({ ...settings, busy_minutes: null, reopens_at: null })).toBeNull();
+  });
+  it("gives the longer time while the branch is busy", () => {
+    expect(branchNotice({ ...settings, busy_minutes: 20 })).toContain("نحو 20 دقيقة");
+  });
+  it("gives the time in Riyadh when the branch has one", () => {
+    const closed = { ...settings, is_open: false };
+    expect(branchNotice(closed)).toBe("الفرع لا يستقبل الطلبات الآن. يمكنك تصفح القائمة.");
+    expect(branchNotice({ ...closed, reopens_at: "2027-01-02T15:05:00.000Z" })).toContain("الساعة 6:05 مساءً");
+    expect(branchNotice({ ...closed, reopens_at: "2027-01-02T21:30:00.000Z" })).toContain("الساعة 12:30 صباحًا");
   });
 });

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 import { ROLES } from "./admin";
+import { branchInput } from "./operations";
 import { callOrderInput, OrderError, publicOrigin } from "./orders";
 
 // Cashier actions. Each one checks the role of the signed-in user on the server.
@@ -30,8 +31,7 @@ export const moveOrderFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { moveOrder } = await import("./orders.server");
     const { assertRole } = await import("./admin.server");
-    await assertRole(context.userId, "admin", "cashier");
-    return moveOrder(data);
+    return moveOrder(data, await assertRole(context.userId, "admin", "cashier"));
   });
 
 export const retryRefundFn = createServerFn({ method: "POST" })
@@ -40,8 +40,7 @@ export const retryRefundFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { retryRefund } = await import("./orders.server");
     const { assertRole } = await import("./admin.server");
-    await assertRole(context.userId, "admin", "cashier");
-    return retryRefund(data.id);
+    return retryRefund(data.id, await assertRole(context.userId, "admin", "cashier"));
   });
 
 export const confirmRecentPaymentsFn = createServerFn({ method: "POST" })
@@ -50,7 +49,8 @@ export const confirmRecentPaymentsFn = createServerFn({ method: "POST" })
     const { confirmRecentPayments } = await import("./orders.server");
     const { assertRole } = await import("./admin.server");
     await assertRole(context.userId, ...ROLES);
-    return confirmRecentPayments();
+    // The timers use the server's clock, because a tablet's own clock can be wrong.
+    return { ...(await confirmRecentPayments()), now: Date.now() };
   });
 
 export const setStoreOpenFn = createServerFn({ method: "POST" })
@@ -61,6 +61,17 @@ export const setStoreOpenFn = createServerFn({ method: "POST" })
     const { assertRole } = await import("./admin.server");
     await assertRole(context.userId, "admin", "cashier");
     await setStoreOpen(data.isOpen);
+    return { ok: true };
+  });
+
+/** Busy, paused or normal. Needs database/operations.sql. */
+export const setBranchFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(branchInput)
+  .handler(async ({ data, context }) => {
+    const { setBranch } = await import("./orders.server");
+    const { assertRole } = await import("./admin.server");
+    await setBranch(data, await assertRole(context.userId, "admin", "cashier"));
     return { ok: true };
   });
 

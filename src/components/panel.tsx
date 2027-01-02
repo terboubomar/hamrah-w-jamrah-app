@@ -223,17 +223,24 @@ export function Chips<T extends string>({
   value,
   pick,
   options,
+  compact = false,
 }: {
   label: string;
   value: T | null;
   pick: (value: T) => void;
+  /** Wraps instead of scrolling, so none of the filters is out of sight. */
+  compact?: boolean;
   options: { value: T; name: string; count?: number; urgent?: boolean }[];
 }) {
   return (
     <div
       role="group"
       aria-label={label}
-      className="-mx-page flex gap-2 overflow-x-auto px-page py-1 [scrollbar-width:none] @3xl:flex-wrap"
+      className={
+        compact
+          ? "flex flex-wrap gap-1.5"
+          : "-mx-page flex gap-2 overflow-x-auto px-page py-1 [scrollbar-width:none] @3xl:flex-wrap"
+      }
     >
       {options.map((o) => (
         <button
@@ -241,7 +248,7 @@ export function Chips<T extends string>({
           type="button"
           aria-pressed={value === o.value}
           onClick={() => pick(o.value)}
-          className={`min-h-11 shrink-0 cursor-pointer rounded-full px-4 font-semibold transition-colors active:opacity-75 ${
+          className={`min-h-11 shrink-0 cursor-pointer rounded-full font-semibold transition-colors active:opacity-75 ${compact ? "px-3 text-sm" : "px-4"} ${
             value === o.value
               ? "bg-foreground text-background"
               : o.urgent
@@ -264,9 +271,12 @@ export function Segments<T extends string>({
   value,
   pick,
   options,
+  wrap = false,
   className = "",
 }: {
   label: string;
+  /** Two beside each other, for long names. */
+  wrap?: boolean;
   showLabel?: boolean;
   value: T;
   pick: (value: T) => void;
@@ -285,7 +295,7 @@ export function Segments<T extends string>({
         aria-label={label}
         value={value}
         onValueChange={(next) => pick(next as T)}
-        className="grid auto-cols-fr grid-flow-col gap-1 rounded-lg bg-secondary p-1"
+        className={`grid gap-1 rounded-lg bg-secondary p-1 ${wrap ? "grid-cols-2" : "auto-cols-fr grid-flow-col"}`}
       >
         {options.map((option) => (
           <RadioGroup.Item

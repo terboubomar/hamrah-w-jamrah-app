@@ -19,7 +19,15 @@ export type MenuItem = {
   options: MenuOption[];
 };
 export type Menu = {
-  settings: { is_open: boolean; delivery_enabled: boolean; delivery_fee: number };
+  settings: {
+    is_open: boolean;
+    delivery_enabled: boolean;
+    delivery_fee: number;
+    /** When a closed branch takes orders again, if the branch has said so. */
+    reopens_at?: string | null;
+    /** How long an order takes now. Only while the branch is busy. */
+    busy_minutes?: number | null;
+  };
   categories: { id: string; name: string }[];
   items: MenuItem[];
   paymentReady: boolean;

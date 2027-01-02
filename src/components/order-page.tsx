@@ -1,17 +1,49 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowRight, Banknote, Car, Check, Phone, Printer, SearchX } from "lucide-react";
+import {
+  ArrowRight,
+  Banknote,
+  Car,
+  Check,
+  ChefHat,
+  Copy,
+  Ellipsis,
+  Phone,
+  Printer,
+  SearchX,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { ConfirmationDialog, EmptyState, Status, StatusBadge, SURFACE } from "@/components/panel";
+import { Receipt, type Paper } from "@/components/receipt";
+import { StageTimer, TotalTime } from "@/components/stage-timer";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { saveFailed } from "@/hooks/use-panel";
 import { supabase } from "@/integrations/supabase/client";
-import { payName, riyadh, splitCar, stateName, typeName, type Sale } from "@/lib/admin";
-import { moveOrderFn } from "@/lib/cashier.functions";
+import { payName, riyadh, splitCar, typeName, type Sale } from "@/lib/admin";
+import { moveOrderFn, retryRefundFn } from "@/lib/cashier.functions";
+import {
+  formatSpan,
+  needsReview,
+  paymentLabel,
+  stageNames,
+  statusLabel,
+  timelineOf,
+  timing,
+  type Operations,
+  type OrderEvent,
+} from "@/lib/operations";
 import { AT_PICKUP, formatSar, isOwed } from "@/lib/orders";
 import { store, stored } from "@/lib/storage";
 
@@ -20,7 +52,7 @@ const db = supabase as unknown as SupabaseClient;
 const rejectReasons = ["صنف غير متوفر", "الفرع مزدحم", "الفرع على وشك الإغلاق"];
 const noShowReasons = ["لم يحضر العميل", "ألغاه العميل"];
 
-type FullOrder = Omit<Sale, "paid_at"> & {
+export type FullOrder = Omit<Sale, "paid_at"> & {
   delivery_address: string | null;
   subtotal: number;
   delivery_fee: number;
@@ -40,7 +72,11 @@ type Movable = Pick<
 function useMove(order: Movable) {
   const client = useQueryClient();
   const move = useServerFn(moveOrderFn);
-  return useMutation({
+  // The same order has a button in the list and one in its details: one press turns both off.
+  const mutationKey = ["move", order.id];
+  const busy = useIsMutating({ mutationKey }) > 0;
+  const run = useMutation({
+    mutationKey,
     mutationFn: (data: Parameters<typeof move>[0]["data"]) => move({ data }),
     onSuccess: (result, data) => {
       if (data.to !== "rejected") return;
@@ -48,9 +84,44 @@ function useMove(order: Movable) {
       else if (result.refunded) toast.success(`رُفض الطلب ${order.order_no} وأُعيد المبلغ.`);
       else toast.error(`رُفض الطلب ${order.order_no}، لكن الاسترداد لم يكتمل.`);
     },
-    onError: () => saveFailed("لم يُحفظ التغيير. ربما حدّثه جهاز آخر."),
+    // The server moves an order only from the state this screen saw. Otherwise someone else was first.
+    onError: (error) =>
+      error.message === "order_changed"
+        ? toast.info("تم تحديث الطلب من جهاز آخر")
+        : saveFailed("لم يُحفظ التغيير. حدّثنا الطلب، فراجع حالته ثم حاول مرة أخرى."),
     onSettled: () => client.invalidateQueries({ queryKey: ["orders"] }),
   });
+  const mutate = (data: Parameters<typeof run.mutate>[0]) => {
+    // Asked at the press itself: a quick second press comes before the button is drawn as off.
+    if (!client.isMutating({ mutationKey })) run.mutate(data);
+  };
+  return { mutate, isPending: run.isPending, busy };
+}
+
+/** Asks for the money again. The server looks at the payment first, so it is never returned twice. */
+export function RetryRefund({ id, className }: { id: string; className?: string }) {
+  const client = useQueryClient();
+  const retry = useServerFn(retryRefundFn);
+  const mutationKey = ["refund", id];
+  const busy = useIsMutating({ mutationKey }) > 0;
+  const run = useMutation({
+    mutationKey,
+    mutationFn: () => retry({ data: { id } }),
+    onSuccess: ({ refunded }) =>
+      refunded ? toast.success("أُعيد المبلغ للعميل.") : toast.error("لم يكتمل الاسترداد."),
+    onError: () => saveFailed("لم يكتمل الاسترداد. حاول مرة أخرى."),
+    onSettled: () => client.invalidateQueries({ queryKey: ["orders"] }),
+  });
+  return (
+    <Button
+      variant="destructive"
+      className={className}
+      loading={busy}
+      onClick={() => client.isMutating({ mutationKey }) || run.mutate()}
+    >
+      إعادة محاولة الاسترداد
+    </Button>
+  );
 }
 
 /** The one button that moves the order to its next state. */
@@ -65,6 +136,8 @@ export function NextStep({
   className?: string;
 }) {
   const run = useMove(order);
+  const [collecting, setCollecting] = useState(false);
+  const owed = isOwed(order);
   const step =
     order.status === "new"
       ? ({ to: "accepted", name: "قبول الطلب" } as const)
@@ -76,22 +149,46 @@ export function NextStep({
               name:
                 order.fulfilment === "delivery"
                   ? "سُلّم للمندوب"
-                  : isOwed(order)
-                    ? `استلمه ودفع ${formatSar(order.total)} ر.س`
-                    : "استلمه العميل",
+                  : owed
+                    ? "تأكيد الاستلام والتحصيل"
+                    : "تسليم الطلب",
             } as const)
           : null;
   if (!step) return null;
+  const go = () => run.mutate({ to: step.to, id: order.id });
+  const cash = owed && step.to === "collected";
   return (
-    <Button
-      size="lg"
-      variant={inList && order.status !== "new" ? "outline" : "default"}
-      className={`min-w-36 print:hidden ${className ?? ""}`}
-      loading={run.isPending}
-      onClick={() => run.mutate({ to: step.to, id: order.id })}
-    >
-      {step.name}
-    </Button>
+    <>
+      <Button
+        size="lg"
+        variant={inList && order.status !== "new" ? "outline" : "default"}
+        className={`min-w-36 print:hidden ${className ?? ""}`}
+        loading={run.isPending}
+        disabled={run.busy}
+        onClick={cash ? () => setCollecting(true) : go}
+      >
+        {step.name}
+      </Button>
+      {cash && (
+        <ConfirmationDialog
+          open={collecting}
+          setOpen={setCollecting}
+          title={`هل استلمت ${formatSar(order.total)} ر.س؟`}
+          description={`يُسجَّل الطلب ${order.order_no} مدفوعًا ومكتملًا. لا يمكن التراجع.`}
+          cancel="ليس بعد"
+          more={
+            <Button
+              onClick={() => {
+                setCollecting(false);
+                go();
+              }}
+            >
+              نعم، استلمت المبلغ
+            </Button>
+          }
+        />
+      )}
+    </>
   );
 }
 
@@ -99,14 +196,21 @@ export function OrderPage({
   id,
   viewOnly,
   back,
-  fromHere,
+  close,
+  pane,
+  ops,
+  attributed,
 }: {
   id: string;
   viewOnly: boolean;
   /** The page this order was opened from. */
   back: string;
-  /** Going back in the history then also brings back the place in the list. */
-  fromHere: boolean;
+  close: () => void;
+  /** Beside the queue, not in place of it. */
+  pane: boolean;
+  ops: Operations;
+  /** The database keeps who did what. */
+  attributed: boolean;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const { data, error, refetch } = useQuery({
@@ -126,30 +230,55 @@ export function OrderPage({
   });
   const loaded = Boolean(data);
   useEffect(() => {
-    window.scrollTo(0, 0);
-    heading.current?.focus({ preventScroll: true });
+    if (!pane) window.scrollTo(0, 0);
+    // Someone walking through the queue with the arrows stays in the queue.
+    if (!document.activeElement?.closest("#order-queue"))
+      heading.current?.focus({ preventScroll: true });
+    // Only when another order opens, not when the window changes its width.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, loaded]);
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      // An open menu or dialog takes the key first.
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if ((event.target as Element).closest?.("input, textarea, select, [role=dialog]")) return;
+      close();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [close]);
+
+  const [paper, setPaper] = useState<Paper>("customer");
+  const print = (next: Paper) => {
+    flushSync(() => setPaper(next));
+    window.print();
+    setPaper("customer");
+  };
+
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
-      <div className="flex items-center gap-x-2 sm:gap-x-3">
-        <Button asChild variant="ghost" size="icon" className="size-11 print:hidden">
+    <div className={`space-y-4 ${pane ? "" : "mx-auto max-w-5xl"}`}>
+      <div className="flex items-start gap-x-2 sm:gap-x-3">
+        <Button asChild variant="ghost" size="icon" className="-ms-2 print:hidden">
           <a
             href={`#${back}`}
-            aria-label="رجوع"
-            title="رجوع"
+            aria-label={pane ? "إغلاق الطلب" : "رجوع"}
+            title={pane ? "إغلاق الطلب" : "رجوع"}
             onClick={(event) => {
-              if (!fromHere) return;
               event.preventDefault();
-              window.history.back();
+              close();
             }}
           >
-            <ArrowRight aria-hidden className="!size-6" />
+            {pane ? (
+              <X aria-hidden className="!size-5" />
+            ) : (
+              <ArrowRight aria-hidden className="!size-6" />
+            )}
           </a>
         </Button>
         {data && (
           <>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
               <h2
                 ref={heading}
                 tabIndex={-1}
@@ -157,29 +286,73 @@ export function OrderPage({
               >
                 طلب رقم {data.order_no}
               </h2>
-              <StatusBadge status={data.status}>{stateName(data)}</StatusBadge>
+              <StatusBadge status={data.status}>{statusLabel(data)}</StatusBadge>
+              <StageTimer order={data} ops={ops} />
             </div>
             <Button
               variant="outline"
-              className="h-11 max-sm:px-3.5 print:hidden"
-              onClick={() => window.print()}
+              size="icon"
+              aria-label="طباعة ملخص العميل"
+              title="طباعة ملخص العميل"
+              onClick={() => print("customer")}
             >
-              <Printer aria-hidden className="size-4" />
-              <span className="max-sm:sr-only">طباعة</span>
+              <Printer aria-hidden className="!size-5" />
             </Button>
+            <DropdownMenu dir="rtl" modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="إجراءات أخرى"
+                  title="إجراءات أخرى"
+                >
+                  <Ellipsis aria-hidden className="!size-5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-56">
+                <DropdownMenuItem
+                  className="min-h-11 gap-3 text-base"
+                  onSelect={() => print("kitchen")}
+                >
+                  <ChefHat aria-hidden className="size-5" />
+                  طباعة تذكرة المطبخ
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="min-h-11 gap-3 text-base"
+                  onSelect={() => print("customer")}
+                >
+                  <Printer aria-hidden className="size-5" />
+                  طباعة ملخص العميل
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="min-h-11 gap-3 text-base"
+                  onSelect={() => void copy(data.customer_phone)}
+                >
+                  <Copy aria-hidden className="size-5" />
+                  نسخ رقم الجوال
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Receipt order={data} paper={paper} />
           </>
         )}
       </div>
       {data === null ? (
         <EmptyState icon={SearchX} title="هذا الطلب غير موجود." />
       ) : data ? (
-        <Details order={data} viewOnly={viewOnly} />
+        <Details order={data} viewOnly={viewOnly} ops={ops} attributed={attributed} />
       ) : (
         <Status error={error} retry={() => void refetch()} />
       )}
     </div>
   );
 }
+
+const copy = (text: string) =>
+  navigator.clipboard.writeText(text).then(
+    () => toast.success("نُسخ الرقم."),
+    () => toast.error("تعذّر النسخ من هذا المتصفح."),
+  );
 
 const Card = ({ title, children }: { title: string; children: ReactNode }) => (
   <section aria-label={title} className={`break-inside-avoid p-5 ${SURFACE}`}>
@@ -188,8 +361,9 @@ const Card = ({ title, children }: { title: string; children: ReactNode }) => (
   </section>
 );
 
-const when = (time: string) =>
-  riyadh(time, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
+const clock = (time: string) =>
+  riyadh(time, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const day = (time: string) => riyadh(time, { weekday: "long", day: "numeric", month: "long" });
 
 /** Line numbers only. Anything else in there is not ours. */
 function readTicks(key: string): number[] {
@@ -213,33 +387,36 @@ function useTicks(id: string) {
   return [done, tick] as const;
 }
 
-function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
+const Row = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div className="flex flex-wrap justify-between gap-x-4">
+    <dt className="text-muted-foreground">{name}</dt>
+    <dd className="font-semibold tabular-nums">{children}</dd>
+  </div>
+);
+
+function Details({
+  order,
+  viewOnly,
+  ops,
+  attributed,
+}: {
+  order: FullOrder;
+  viewOnly: boolean;
+  ops: Operations;
+  attributed: boolean;
+}) {
   const { toCar, note } = splitCar(order.note);
   const owed = isOwed(order);
   const online = order.payment_id && order.payment_id !== AT_PICKUP;
   const preparing = order.status === "accepted" && !viewOnly;
-  const [done, tick] = useTicks(order.id);
+  const [ticks, tick] = useTicks(order.id);
+  const done = ticks.filter((line) => line < order.items.length);
   const facts = [
-    ["وقت الطلب", when(order.paid_at ?? order.created_at)],
-    ["النوع", typeName(order)],
-    ["الدفع", payName(order)],
+    ["الاستلام", typeName(order)],
+    ["الدفع", paymentLabel(order)],
     ["المبلغ", `${formatSar(order.total)} ر.س`],
-  ];
-  const history = [
-    ["أُنشئ الطلب", order.created_at],
-    [online ? "دُفع إلكترونيًا" : "وصل للفرع", order.paid_at],
-    ["قُبل وبدأ التحضير", order.accepted_at],
-    ["جاهز", order.ready_at],
-    [
-      order.status === "rejected"
-        ? `رُفض أو أُلغي${order.reject_reason ? `: ${order.reject_reason}` : ""}`
-        : order.fulfilment === "delivery"
-          ? "سُلّم للمندوب"
-          : "استلمه العميل",
-      order.closed_at,
-    ],
-  ] as [string, string | null][];
-  const over = order.status === "rejected" || order.status === "collected";
+    ["منذ وصوله", <TotalTime key="total" order={order} ops={ops} />],
+  ] as const;
 
   return (
     <>
@@ -259,29 +436,45 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
           </p>
         )}
         {note && (
-          <p className="whitespace-pre-line rounded-lg bg-muted p-3 font-semibold">
+          <p className="whitespace-pre-line rounded-lg bg-warning-subtle p-3 text-lg font-bold">
             ملاحظة: {note}
           </p>
         )}
         {owed && (
-          <p className="flex items-center gap-2 rounded-lg bg-destructive-subtle p-3 text-lg font-bold tabular-nums text-money-owed">
+          <div className="flex items-center gap-3 rounded-lg bg-destructive-subtle p-3 font-bold text-money-owed">
             <Banknote aria-hidden className="size-6 shrink-0" />
-            لم يُدفع. حصّل {formatSar(order.total)} ر.س عند الاستلام
-          </p>
+            <p className="flex flex-1 flex-wrap items-baseline justify-between gap-x-4">
+              يجب تحصيل المبلغ عند الاستلام
+              <span className="text-xl tabular-nums">{formatSar(order.total)} ر.س</span>
+            </p>
+          </div>
         )}
-        {!viewOnly && order.payment_status === "paid" && <Actions order={order} />}
+        {needsReview(order) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-destructive-subtle p-3 font-bold text-destructive">
+            <p>لم يُعَد {formatSar(order.total)} ر.س للعميل بعد.</p>
+            {!viewOnly && <RetryRefund id={order.id} />}
+          </div>
+        )}
       </section>
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <Card title="الأصناف">
           {preparing && (
-            <p role="status" className="-mt-2 mb-3 text-muted-foreground print:hidden">
-              {done.length === order.items.length
-                ? "جُهّزت كل الأصناف. اضغط «الطلب جاهز»."
-                : done.length
-                  ? `جُهّز ${done.length} من ${order.items.length}`
-                  : "اضغط على الصنف عند تجهيزه."}
-            </p>
+            <div className="-mt-1 mb-3 space-y-2">
+              <p role="status" className="text-muted-foreground">
+                {done.length === order.items.length
+                  ? "جُهّزت كل الأصناف. اضغط «الطلب جاهز»."
+                  : done.length
+                    ? `تم تجهيز ${done.length} من ${order.items.length} أصناف`
+                    : "اضغط على الصنف عند تجهيزه."}
+              </p>
+              <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-secondary">
+                <div
+                  className="h-full rounded-full bg-success transition-[width]"
+                  style={{ width: `${(done.length / order.items.length) * 100}%` }}
+                />
+              </div>
+            </div>
           )}
           <ul className="divide-y">
             {order.items.map((line, i) => (
@@ -295,17 +488,31 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
                     checked={done.includes(i)}
                     onCheckedChange={() => tick(i)}
                     // The whole line can be tapped, not only the small box.
-                    className="mt-1 size-6 shrink-0 after:absolute after:inset-0 print:hidden"
+                    className="mt-1 size-6 shrink-0 after:absolute after:inset-0"
                   />
                 )}
                 <span className="text-lg font-bold tabular-nums text-brand">{line.quantity}×</span>
                 <div className="min-w-0 flex-1">
                   <p className="text-lg font-semibold">{line.name}</p>
                   {line.choices.length > 0 && (
-                    <p className="text-muted-foreground">{line.choices.join("، ")}</p>
+                    <ul aria-label="الإضافات والتعديلات" className="my-1 flex flex-wrap gap-1.5">
+                      {line.choices.map((choice) => (
+                        <li
+                          key={choice}
+                          // What to leave out is the easiest thing to miss.
+                          className={`rounded-md px-2 py-0.5 font-semibold ${
+                            /^(بدون|بلا|من غير)\s/.test(choice)
+                              ? "bg-destructive-subtle text-destructive"
+                              : "bg-secondary"
+                          }`}
+                        >
+                          {choice}
+                        </li>
+                      ))}
+                    </ul>
                   )}
                   {line.note && (
-                    <p className="mt-1 rounded-md bg-muted px-2 py-1 font-semibold">
+                    <p className="mt-1 rounded-md bg-warning-subtle px-2 py-1 font-bold">
                       ملاحظة: {line.note}
                     </p>
                   )}
@@ -321,24 +528,6 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
               </li>
             ))}
           </ul>
-          <dl className="space-y-2 border-t pt-3 tabular-nums">
-            {order.delivery_fee > 0 && (
-              <>
-                <div className="flex justify-between gap-4">
-                  <dt>مجموع الأصناف</dt>
-                  <dd>{formatSar(order.subtotal)} ر.س</dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt>رسوم التوصيل</dt>
-                  <dd>{formatSar(order.delivery_fee)} ر.س</dd>
-                </div>
-              </>
-            )}
-            <div className="flex justify-between gap-4 text-2xl font-bold">
-              <dt>الإجمالي</dt>
-              <dd>{formatSar(order.total)} ر.س</dd>
-            </div>
-          </dl>
         </Card>
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
@@ -353,45 +542,123 @@ function Details({ order, viewOnly }: { order: FullOrder; viewOnly: boolean }) {
             </a>
             {order.delivery_address && <Address text={order.delivery_address} />}
           </Card>
+          <Card title="الدفع">
+            <dl className="space-y-2">
+              <Row name="مجموع الأصناف">{formatSar(order.subtotal)} ر.س</Row>
+              {order.delivery_fee > 0 && (
+                <Row name="رسوم التوصيل">{formatSar(order.delivery_fee)} ر.س</Row>
+              )}
+              <div className="flex justify-between gap-4 border-y py-2 text-xl font-bold tabular-nums">
+                <dt>الإجمالي</dt>
+                <dd>{formatSar(order.total)} ر.س</dd>
+              </div>
+              <Row name="الطريقة">{payName(order)}</Row>
+              <Row name="الحالة">{paymentLabel(order)}</Row>
+              {online && (
+                <Row name="رقم العملية">
+                  <span dir="ltr" className="break-all text-sm">
+                    {order.payment_id}
+                  </span>
+                </Row>
+              )}
+            </dl>
+          </Card>
           <Card title="سجل الطلب">
-            <ol className="space-y-3">
-              {/* A closed order shows only what happened. An open one also shows what is left. */}
-              {history
-                .filter(([, time]) => time || !over)
-                .map(([name, time]) => (
-                  <li key={name} className="flex gap-3">
-                    <span
-                      aria-hidden
-                      className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full ${
-                        time ? "bg-foreground text-background" : "border-2 border-input"
-                      }`}
-                    >
-                      {time && <Check className="size-3.5" />}
-                    </span>
-                    <div>
-                      <p className={time ? "font-semibold" : "text-muted-foreground"}>{name}</p>
-                      <p className="tabular-nums text-muted-foreground">
-                        {time ? when(time) : <span className="sr-only">لم يحدث بعد</span>}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-            </ol>
-            {online && (
-              <p className="mt-3 border-t pt-3 text-sm text-muted-foreground">
-                رقم عملية الدفع{" "}
-                <span dir="ltr" className="block break-all text-start">
-                  {order.payment_id}
-                </span>
-              </p>
-            )}
+            <Timeline order={order} ops={ops} attributed={attributed} />
           </Card>
         </div>
       </div>
+      {!viewOnly && order.payment_status === "paid" && <Actions order={order} />}
     </>
   );
 }
 
+function Timeline({
+  order,
+  ops,
+  attributed,
+}: {
+  order: FullOrder;
+  ops: Operations;
+  attributed: boolean;
+}) {
+  const { data: events = [] } = useQuery({
+    // Under the orders, so every change of an order also reads its history again.
+    queryKey: ["orders", "events", order.id],
+    enabled: attributed,
+    queryFn: async () => {
+      const { data, error } = await db
+        .from("order_events")
+        .select("event, actor, created_at")
+        .eq("order_id", order.id)
+        .order("created_at");
+      if (error) throw error;
+      return data as OrderEvent[];
+    },
+  });
+  const steps = timelineOf(order, events);
+  // The times alone tell this, so the clock is not needed here.
+  const { stage } = timing(order, 0, ops);
+  let shown = "";
+  return (
+    <ol>
+      {steps.map((step, i) => {
+        const date = step.at ? day(step.at) : shown;
+        const newDay = date !== shown;
+        shown = date;
+        const last = i === steps.length - 1 && !stage;
+        return (
+          <li key={i} className={`relative flex gap-3 ${last ? "" : "pb-4"}`}>
+            {!last && (
+              <span aria-hidden className="absolute bottom-0 start-2.5 top-6 w-px bg-border" />
+            )}
+            <span
+              aria-hidden
+              className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full ${
+                step.bad
+                  ? "bg-destructive text-destructive-foreground"
+                  : step.money
+                    ? "bg-success text-background"
+                    : "bg-foreground text-background"
+              }`}
+            >
+              {step.bad ? (
+                <X className="size-3.5" />
+              ) : step.money ? (
+                <Banknote className="size-3.5" />
+              ) : (
+                <Check className="size-3.5" />
+              )}
+            </span>
+            <div className="min-w-0">
+              {newDay && <p className="text-sm text-muted-foreground">{date}</p>}
+              <p className={`font-semibold ${step.bad ? "text-destructive" : ""}`}>{step.name}</p>
+              <p className="tabular-nums text-muted-foreground">
+                {step.at ? clock(step.at) : "الوقت غير مسجّل"}
+                {step.gap ? `، بعد ${formatSpan(step.gap)}` : ""}
+                {step.by ? `، ${step.by}` : ""}
+              </p>
+            </div>
+          </li>
+        );
+      })}
+      {stage && (
+        <li aria-current="step" className="flex gap-3">
+          <span
+            aria-hidden
+            className="mt-0.5 size-5 shrink-0 rounded-full border-4 border-brand bg-card"
+          />
+          <p className="flex flex-wrap items-center gap-x-2 font-bold text-brand">
+            {stageNames[stage]}
+            <StageTimer order={order} ops={ops} />
+          </p>
+        </li>
+      )}
+    </ol>
+  );
+}
+
+/** Stays at the bottom of the order, above the phone's bar, however long the order is. */
 function Actions({ order }: { order: FullOrder }) {
   const run = useMove(order);
   const [rejecting, setRejecting] = useState(false);
@@ -399,14 +666,18 @@ function Actions({ order }: { order: FullOrder }) {
   const ready = order.status === "ready";
   const canReject =
     order.status === "new" || order.status === "accepted" || (order.status === "ready" && owed);
+  if (order.status === "collected") return null;
   return (
-    <div className="flex flex-wrap gap-2 empty:hidden print:hidden">
-      <NextStep order={order} className="flex-1 sm:max-w-sm" />
+    <div
+      data-actions
+      className={`sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 flex gap-2 p-3 shadow-float md:bottom-0 md:rounded-b-none ${SURFACE}`}
+    >
+      <NextStep order={order} className="min-w-0 flex-1" />
       {canReject && (
         <Button
           variant="ghost"
-          className="h-12 text-base text-destructive hover:text-destructive"
-          disabled={run.isPending}
+          className="h-12 text-destructive hover:text-destructive"
+          disabled={run.busy}
           onClick={() => setRejecting(true)}
         >
           {ready ? "إلغاء الطلب" : "رفض الطلب"}

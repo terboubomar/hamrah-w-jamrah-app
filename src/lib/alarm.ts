@@ -1,11 +1,19 @@
 // New-order sound made with Web Audio, so there is no sound file to load.
 let audio: AudioContext | null = null;
 
-/** Browsers allow sound only after a click on the page. Returns true once sound can play. */
-export async function enableSound(): Promise<boolean> {
-  audio ??= new AudioContext();
-  if (audio.state !== "running") await audio.resume();
-  return audio.state === "running";
+/**
+ * Browsers allow sound only after a click on the page. Returns true once sound can play.
+ * `changed` also hears about it later, when a call or a sleeping device takes the sound away.
+ */
+export async function enableSound(changed?: (on: boolean) => void): Promise<boolean> {
+  try {
+    audio ??= new AudioContext();
+    if (changed) audio.onstatechange = () => changed(audio?.state === "running");
+    if (audio.state !== "running") await audio.resume();
+    return audio.state === "running";
+  } catch {
+    return false;
+  }
 }
 
 export function ring() {

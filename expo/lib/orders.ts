@@ -165,3 +165,13 @@ export function describe(o: CustomerOrder): { title: string; detail?: string } {
       };
   }
 }
+
+/** What a customer should know about the branch before ordering. Null on an ordinary day. */
+export function branchNotice({ is_open, reopens_at, busy_minutes }: Menu["settings"]): string | null {
+  if (is_open) return busy_minutes ? `الفرع مزدحم الآن. يستغرق التحضير نحو ${busy_minutes} دقيقة.` : null;
+  const back = reopens_at ? new Date(Date.parse(reopens_at) + 3 * 3_600_000) : null; // Riyadh, all year
+  if (!back || Number.isNaN(back.getTime())) return "الفرع لا يستقبل الطلبات الآن. يمكنك تصفح القائمة.";
+  const hour = back.getUTCHours();
+  const time = `${hour % 12 || 12}:${String(back.getUTCMinutes()).padStart(2, "0")} ${hour < 12 ? "صباحًا" : "مساءً"}`;
+  return `الفرع لا يستقبل الطلبات الآن، ويعود الساعة ${time}. يمكنك تصفح القائمة.`;
+}

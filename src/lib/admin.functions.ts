@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 import { ROLES, type Role } from "./admin";
+import { operationsInput } from "./operations";
 
 // Every function names the roles that may call it. Hiding a page in the panel is not a protection.
 
@@ -88,6 +89,14 @@ export const updateDeliveryFn = createServerFn({ method: "POST" })
   .validator(z.object({ enabled: z.boolean(), fee: z.number().int().min(0).max(20_000) }))
   .handler(async ({ data, context }) => {
     await (await allow(context.userId, "admin")).updateDelivery(data);
+    return { ok: true };
+  });
+
+export const updateOperationsFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(operationsInput)
+  .handler(async ({ data, context }) => {
+    await (await allow(context.userId, "admin")).updateOperations(data);
     return { ok: true };
   });
 

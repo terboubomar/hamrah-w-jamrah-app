@@ -2,12 +2,14 @@ import {
   customersOf,
   periodStart,
   readRole,
+  roleNames,
   sellable,
   compare,
   type Role,
   type Sale,
 } from "./admin";
 import { isTestMode } from "./moyasar.server";
+import type { Operations } from "./operations";
 import { joinCalories, normalizePhone, splitCalories, TO_CAR, type MenuItem } from "./orders";
 import { db, must } from "./orders.server";
 
@@ -15,18 +17,22 @@ import { db, must } from "./orders.server";
  * `app_metadata` can only be written with the service role, so a user cannot pick their own role.
  * Removing someone from the staff table ends their access at once, even while they are signed in.
  */
-export async function staffRole(userId: string): Promise<Role | null> {
+async function staffMember(userId: string): Promise<{ role: Role | null; name: unknown } | null> {
   const row = await db.from("staff").select("user_id").eq("user_id", userId).maybeSingle();
   if (row.error) throw new Error(row.error.message);
   if (!row.data) return null;
   const { data, error } = await db.auth.admin.getUserById(userId);
   if (error) throw new Error(error.message);
-  return readRole(data.user.app_metadata["role"]);
+  return { role: readRole(data.user.app_metadata["role"]), name: data.user.app_metadata["name"] };
 }
 
+export const staffRole = async (userId: string) => (await staffMember(userId))?.role ?? null;
+
+/** Returns the employee's name for the order's history. An account without one is named by its role. */
 export async function assertRole(userId: string, ...allowed: Role[]) {
-  const role = await staffRole(userId);
-  if (!role || !allowed.includes(role)) throw new Error("not_allowed");
+  const member = await staffMember(userId);
+  if (!member?.role || !allowed.includes(member.role)) throw new Error("not_allowed");
+  return typeof member.name === "string" && member.name ? member.name : roleNames[member.role];
 }
 
 export async function listEmployees() {
@@ -238,4 +244,9 @@ export async function updateDelivery(input: { enabled: boolean; fee: number }) {
       .select("id")
       .single(),
   );
+}
+
+/** Needs database/operations.sql. */
+export async function updateOperations(operations: Operations) {
+  must(await db.from("store_settings").update({ operations }).eq("id", true).select("id").single());
 }

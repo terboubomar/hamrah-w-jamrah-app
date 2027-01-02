@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 import { sellable } from "./admin";
+import { branchColumns, branchNow, type BranchInput, type BranchRow } from "./operations";
 import {
   createInvoice,
   getInvoice,
@@ -59,7 +60,7 @@ export type OrderRow = {
   closed_at: string | null;
 };
 
-type Settings = { is_open: boolean; delivery_enabled: boolean; delivery_fee: number };
+type Settings = BranchRow & { delivery_enabled: boolean; delivery_fee: number };
 
 export function must<T>(result: { data: T | null; error: { message: string } | null }): T {
   if (result.error) throw new Error(result.error.message);
@@ -69,7 +70,8 @@ export function must<T>(result: { data: T | null; error: { message: string } | n
 
 export async function loadMenu() {
   const [settings, categories, items] = await Promise.all([
-    db.from("store_settings").select("is_open, delivery_enabled, delivery_fee").single(),
+    // Every column, because the branch modes are not in the database yet. See database/operations.sql.
+    db.from("store_settings").select("*").single(),
     db.from("menu_categories").select("id, name").eq("is_active", true).order("sort"),
     db
       .from("menu_items")
@@ -78,8 +80,18 @@ export async function loadMenu() {
   ]);
   const shown = must(categories) as { id: string; name: string }[];
   const ids = new Set(shown.map((c) => c.id));
+  const row = must(settings) as Settings;
+  const branch = branchNow(row);
   return {
-    settings: must(settings) as Settings,
+    // Customers read this. Who paused the branch and why stays inside.
+    settings: {
+      is_open: branch.accepting,
+      delivery_enabled: row.delivery_enabled,
+      delivery_fee: row.delivery_fee,
+      reopens_at: branch.reopensAt,
+      /** Only on a busy branch: what to tell customers about the wait. */
+      busy_minutes: branch.load === "normal" ? null : branch.prepareMinutes,
+    },
     categories: shown,
     items: sellable(must(items) as (MenuItem & { is_active: boolean })[])
       .filter((i) => ids.has(i.category_id))
@@ -352,7 +364,22 @@ async function notify(order: OrderRow) {
   }
 }
 
-async function refund(order: OrderRow) {
+/**
+ * Who did what, for the order's history. The order itself is already saved, so a failure here stops nothing.
+ * shortcut: not in one transaction with the order; use a database trigger if a gap in the history ever matters.
+ */
+async function record(
+  order_id: string,
+  event: Exclude<OrderStatus, "new"> | "refunded" | "refund_failed",
+  actor: string,
+) {
+  const { error } = await db.from("order_events").insert({ order_id, event, actor });
+  // Until database/operations.sql is applied there is no such table.
+  if (error && !["42P01", "PGRST205"].includes(error.code))
+    console.error("order event not saved", order_id, event, error.message);
+}
+
+async function refund(order: OrderRow, by: string) {
   // Nothing was taken, so there is nothing to give back.
   let ok = order.payment_id === AT_PICKUP;
   try {
@@ -369,14 +396,15 @@ async function refund(order: OrderRow) {
     .neq("payment_status", "refunded")
     .select("id");
   if (saved.error) throw new Error(saved.error.message);
+  if (order.payment_id !== AT_PICKUP && saved.data.length)
+    await record(order.id, payment_status, by);
   return { refunded: ok || !saved.data.length };
 }
 
-export async function moveOrder(input: {
-  id: string;
-  to: Exclude<OrderStatus, "new">;
-  reason?: string;
-}) {
+export async function moveOrder(
+  input: { id: string; to: Exclude<OrderStatus, "new">; reason?: string },
+  by: string,
+) {
   const now = new Date().toISOString();
   const changes = {
     accepted: { accepted_at: now },
@@ -401,13 +429,14 @@ export async function moveOrder(input: {
   if (!updated.data) throw new Error("order_changed");
   const order = updated.data as OrderRow;
   const [result] = await Promise.all([
-    input.to === "rejected" ? refund(order) : { refunded: false },
+    input.to === "rejected" ? refund(order, by) : { refunded: false },
     notify(order),
+    record(order.id, input.to, by),
   ]);
   return result;
 }
 
-export async function retryRefund(id: string) {
+export async function retryRefund(id: string, by: string) {
   const order = must(
     await db
       .from("orders")
@@ -417,7 +446,7 @@ export async function retryRefund(id: string) {
       .in("payment_status", ["paid", "refund_failed"])
       .maybeSingle(),
   ) as OrderRow;
-  return refund(order);
+  return refund(order, by);
 }
 
 export async function setStoreOpen(isOpen: boolean) {
@@ -429,4 +458,14 @@ export async function setStoreOpen(isOpen: boolean) {
       .select("id")
       .single(),
   );
+}
+
+/** Two devices at once: the second sees what the first decided instead of undoing it. */
+export async function setBranch(input: BranchInput, by: string) {
+  const update = db.from("store_settings").update(branchColumns(input, by)).eq("id", true);
+  const saved = await (
+    input.seen ? update.eq("branch_at", input.seen) : update.is("branch_at", null)
+  ).select("id");
+  if (saved.error) throw new Error(saved.error.message);
+  if (!saved.data.length) throw new Error("branch_changed");
 }

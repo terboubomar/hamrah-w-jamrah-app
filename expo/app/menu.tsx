@@ -16,7 +16,7 @@ import type { MenuItem } from "@/lib/api";
 import { impact } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { useReduceMotion } from "@/lib/motion";
-import { recentPicks } from "@/lib/orders";
+import { branchNotice, recentPicks } from "@/lib/orders";
 import { addressText, addToCart, loadMenu, sar, useMenu, useStore, usualNote } from "@/lib/store";
 import { useThemeColors } from "@/lib/theme";
 import { useOrders } from "@/lib/use-orders";
@@ -29,6 +29,7 @@ export default function MenuScreen() {
   const menu = useMenu();
   const { menuError, cart, branch, service, address, favourites } = useStore();
   const { orders, active: running } = useOrders();
+  const notice = menu && branchNotice(menu.settings);
   const saved = favourites.flatMap((id) => menu?.items.find((i) => i.id === id) ?? []);
   const recent = useMemo(() => (menu ? recentPicks(orders, menu) : []), [orders, menu]);
   // A pick without choices has its item's id as its key.
@@ -99,7 +100,7 @@ export default function MenuScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.primary} />}
       >
         {menu?.testMode ? <Notice text="وضع تجريبي: الدفع بالبطاقات التجريبية فقط، ولن يُجهّز أي طلب." /> : null}
-        {menu && !menu.settings.is_open ? <Notice text="الفرع لا يستقبل الطلبات الآن. يمكنك تصفح القائمة." /> : null}
+        {notice ? <Notice text={notice} /> : null}
 
         {!menu && !menuError ? (
           <View accessibilityLabel="جارٍ تحميل القائمة" className="gap-3">
