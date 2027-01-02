@@ -81,6 +81,39 @@ export type Database = {
           },
         ]
       }
+      order_events: {
+        Row: {
+          actor: string | null
+          created_at: string
+          event: string
+          id: number
+          order_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor?: string | null
+          created_at?: string
+          event: string
+          id?: never
+          order_id: string
+        }
+        Update: {
+          actor?: string | null
+          created_at?: string
+          event?: string
+          id?: never
+          order_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_events_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       orders: {
         Row: {
           accepted_at: string | null
@@ -215,23 +248,41 @@ export type Database = {
       }
       store_settings: {
         Row: {
+          branch_at: string | null
+          branch_by: string | null
+          branch_load: string
           delivery_enabled: boolean
           delivery_fee: number
           id: boolean
           is_open: boolean
+          operations: NonNullable<Json>
+          pause_reason: string | null
+          paused_until: string | null
         }
         ComputedFields: never
         Insert: {
+          branch_at?: string | null
+          branch_by?: string | null
+          branch_load?: string
           delivery_enabled?: boolean
           delivery_fee?: number
           id?: boolean
           is_open?: boolean
+          operations?: NonNullable<Json>
+          pause_reason?: string | null
+          paused_until?: string | null
         }
         Update: {
+          branch_at?: string | null
+          branch_by?: string | null
+          branch_load?: string
           delivery_enabled?: boolean
           delivery_fee?: number
           id?: boolean
           is_open?: boolean
+          operations?: NonNullable<Json>
+          pause_reason?: string | null
+          paused_until?: string | null
         }
         Relationships: []
       }
