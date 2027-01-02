@@ -263,13 +263,23 @@ async function confirmPayment(order: OrderRow): Promise<{ order: OrderRow; expir
   if (!paymentId) {
     return { order, expired: ["expired", "canceled", "voided"].includes(invoice.status) };
   }
-  const updated = await db
-    .from("orders")
-    .update({ payment_status: "paid", payment_id: paymentId, paid_at: new Date().toISOString() })
-    .eq("id", order.id)
-    .eq("payment_status", "pending")
-    .select("*")
-    .maybeSingle();
+  const pay = (more: { test?: boolean }) =>
+    db
+      .from("orders")
+      .update({
+        payment_status: "paid",
+        payment_id: paymentId,
+        paid_at: new Date().toISOString(),
+        ...more,
+      })
+      .eq("id", order.id)
+      .eq("payment_status", "pending")
+      .select("*")
+      .maybeSingle();
+  // Payments with the test key never count as sales once the live key is in use.
+  let updated = await pay({ test: isTestMode() });
+  // Until database/reports.sql is applied there is no such column, and the payment must still be saved.
+  if (updated.error && ["42703", "PGRST204"].includes(updated.error.code)) updated = await pay({});
   if (updated.error) throw new Error(updated.error.message);
   return {
     order: (updated.data as OrderRow | null) ?? { ...order, payment_status: "paid" },

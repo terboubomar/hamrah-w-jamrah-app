@@ -34,7 +34,8 @@ npm run dev
 | App notifications | `src/lib/onesignal.server.ts`, `expo/lib/push.ts` |
 | Sign-in by SMS code | `src/lib/sign-in.server.ts`, `src/lib/onesignal.server.ts` |
 | Routes the app calls | `src/routes/api/public/` |
-| Database, to apply through Lovable | `database/schema.sql` |
+| Database, to apply through Lovable, in this order | `database/schema.sql`, `operations.sql`, `reports.sql` |
+| Reports, reconciliation and daily closing | `src/lib/reports.ts`, `src/lib/reports.server.ts`, `database/reports.sql` |
 | First menu, from the brand's HungerStation page | `database/menu.sql` |
 
 The app holds no keys. The server prices every order from the live menu and asks Moyasar whether it was paid.

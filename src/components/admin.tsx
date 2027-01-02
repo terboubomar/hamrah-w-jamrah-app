@@ -51,7 +51,6 @@ import {
   payName,
   riyadh,
   stateName,
-  toCsv,
   toHalalas,
   typeName,
   type Role,
@@ -70,6 +69,7 @@ import {
 } from "@/lib/admin.functions";
 import type { BranchRow } from "@/lib/operations";
 import { AT_PICKUP, formatSar } from "@/lib/orders";
+import { saveFile, toXlsx } from "@/lib/workbook";
 
 type Menu = Awaited<ReturnType<typeof fullMenuFn>>;
 type Item = Menu["items"][number];
@@ -554,7 +554,8 @@ export function Filter<T extends string>({
   pick: (value: T) => void;
 }) {
   return (
-    <Select dir="rtl" value={value} onValueChange={(v) => pick(v as T)}>
+    // Radix sends an empty value when a hidden page comes back with another one. Nobody picked that.
+    <Select dir="rtl" value={value} onValueChange={(v) => v in options && pick(v as T)}>
       <SelectTrigger
         aria-label={label}
         className="h-13 w-auto min-w-40 flex-1 cursor-pointer @3xl:flex-none"
@@ -571,16 +572,6 @@ export function Filter<T extends string>({
     </Select>
   );
 }
-
-function save(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-  const link = Object.assign(document.createElement("a"), { href: url, download: name });
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-// Spaces keep the first zero when Excel opens the file.
-const spaced = (phone: string) => phone.replace(/^(\d{3})(\d{3})(\d+)$/, "$1 $2 $3");
 
 export function OrderLogTab({ role, search = "" }: { role: Role; search?: string }) {
   const load = useServerFn(ordersFn);
@@ -601,35 +592,46 @@ export function OrderLogTab({ role, search = "" }: { role: Role; search?: string
     queryFn: () => load({ data: { ...filter, page } }),
   });
   const download = useMutation({
-    mutationFn: () => loadAll({ data: filter }),
-    onSuccess: (orders) =>
-      save(
-        "orders.csv",
-        toCsv([
-          [
-            "رقم الطلب",
-            "الوقت",
-            "الحالة",
-            "الدفع",
-            "النوع",
-            "العميل",
-            "الجوال",
-            "الأصناف",
-            "المبلغ (ر.س)",
+    mutationFn: async () => {
+      const orders = await loadAll({ data: filter });
+      saveFile(
+        "orders.xlsx",
+        await toXlsx({
+          title: "سجل الطلبات",
+          file: "orders",
+          facts: [],
+          sheets: [
+            {
+              name: "سجل الطلبات",
+              columns: [
+                { name: "رقم الطلب", width: 12 },
+                { name: "الوقت", type: "time" },
+                { name: "الحالة" },
+                { name: "الدفع" },
+                { name: "النوع" },
+                { name: "العميل" },
+                { name: "الجوال" },
+                { name: "الأصناف", width: 60 },
+                { name: "المبلغ", type: "money" },
+              ],
+              rows: orders.map((o) => [
+                String(o.order_no),
+                o.paid_at,
+                stateName(o),
+                payName(o),
+                typeName(o),
+                o.customer_name,
+                o.customer_phone,
+                o.items
+                  .map((l) => `${l.quantity}× ${[l.name, ...l.choices].join("، ")}`)
+                  .join(" | "),
+                o.total,
+              ]),
+            },
           ],
-          ...orders.map((o) => [
-            o.order_no,
-            riyadh(o.paid_at, { dateStyle: "short", timeStyle: "short" }),
-            stateName(o),
-            payName(o),
-            typeName(o),
-            o.customer_name,
-            spaced(o.customer_phone),
-            o.items.map((l) => `${l.quantity}× ${[l.name, ...l.choices].join("، ")}`).join(" | "),
-            o.total / 100,
-          ]),
-        ]),
-      ),
+        }),
+      );
+    },
     onError: () => saveFailed("لم يكتمل التنزيل. حاول مرة أخرى."),
   });
   const data = log.data;

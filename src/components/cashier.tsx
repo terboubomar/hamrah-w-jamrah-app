@@ -2,6 +2,8 @@ import type { Session, SupabaseClient, User } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  ChartNoAxesColumn,
+  CreditCard,
   History,
   LayoutDashboard,
   PhoneCall,
@@ -18,6 +20,8 @@ import {
 } from "lucide-react";
 import {
   Activity,
+  lazy,
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -43,7 +47,7 @@ import { NewOrder } from "@/components/new-order";
 import { DeviceAlerts, OperationsSettings } from "@/components/operations-settings";
 import { OrderPage, RetryRefund } from "@/components/order-page";
 import { Divider, OrderQueue, useShare } from "@/components/order-queue";
-import { ConfirmationDialog, Status, SURFACE } from "@/components/panel";
+import { ConfirmationDialog, LoadingSkeleton, Status, SURFACE } from "@/components/panel";
 import {
   AdminShell,
   ConnectionStatus,
@@ -66,6 +70,7 @@ import {
   useOnline,
   useWide,
 } from "@/hooks/use-panel";
+import { address, onHash, places, returnToPlace, top } from "@/hooks/use-place";
 import { supabase } from "@/integrations/supabase/client";
 import type { Role } from "@/lib/admin";
 import { enableSound, ring } from "@/lib/alarm";
@@ -78,6 +83,7 @@ import {
   type QueueOrder,
 } from "@/lib/operations";
 import { formatSar } from "@/lib/orders";
+import { reportsReadyFn } from "@/lib/reports.functions";
 import { store, stored } from "@/lib/storage";
 
 // The generated types know these tables only after Lovable applies database/schema.sql.
@@ -102,23 +108,17 @@ const pages: (Page & { roles: Role[] })[] = [
     roles: ["cashier", "agent"],
   },
   { value: "log", name: "السجل", icon: History, group: "التشغيل", roles: ["agent"] },
+  { value: "reports", name: "التقارير", icon: ChartNoAxesColumn, group: "الإدارة", roles: [] },
+  { value: "payments", name: "المدفوعات", icon: CreditCard, group: "الإدارة", roles: [] },
   { value: "customers", name: "العملاء", icon: Users, group: "الإدارة", roles: [] },
   { value: "employees", name: "الموظفون", icon: UserCog, group: "الإدارة", roles: [] },
   { value: "settings", name: "الإعدادات", icon: Gear, group: "الإدارة", roles: [] },
 ];
 
-// The open page or order lives in the address, so the back button works and a reload keeps it.
-const places = new Map<string, number>();
-const onHash = (run: () => void) => {
-  const change = (event: HashChangeEvent) => {
-    // Read before React swaps the page: afterwards a shorter page has already moved it.
-    places.set(new URL(event.oldURL).hash.slice(1), window.scrollY);
-    run();
-  };
-  window.addEventListener("hashchange", change);
-  return () => window.removeEventListener("hashchange", change);
-};
-const address = () => window.location.hash.slice(1);
+// Only admins open these, so a cashier never downloads them.
+const Overview = lazy(() => import("@/components/overview").then((m) => ({ default: m.Overview })));
+const Reports = lazy(() => import("@/components/reports").then((m) => ({ default: m.Reports })));
+const Payments = lazy(() => import("@/components/finance").then((m) => ({ default: m.Payments })));
 
 export function Cashier() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -241,16 +241,34 @@ function Board({ role, name }: { role: Role; name: string }) {
   const admin = role === "admin";
   // Call center agents follow the orders. Only the branch answers them.
   const branch = role !== "agent";
-  const shown = pages.filter((p) => admin || p.roles.includes(role));
+  const ready = useServerFn(reportsReadyFn);
+  const reports = useQuery({
+    queryKey: ["reports-ready"],
+    queryFn: () => ready(),
+    enabled: admin,
+    staleTime: Infinity,
+  });
+  // shortcut: without database/reports.sql the two pages stay hidden and the home page is the old one.
+  // Once it is applied, this check and DashboardTab can go.
+  const reporting = reports.data === true;
+  const shown = pages.filter(
+    (p) =>
+      (admin || p.roles.includes(role)) &&
+      (reporting || (p.value !== "reports" && p.value !== "payments")),
+  );
+  // The open page or order lives in the address, so the back button works and a reload keeps it.
   const hash = useSyncExternalStore(onHash, address, () => "");
   const opened = /^order=([\w-]+)$/.exec(hash)?.[1] ?? null;
   const home = admin ? "home" : "orders";
   const [behind, setBehind] = useState(home);
   // Behind an open order, and at an address nobody knows, the last page stays.
-  const page = hash ? (shown.find((p) => p.value === hash)?.value ?? behind) : home;
+  const page = hash
+    ? (shown.find((p) => p.value === hash.split(/[/?]/)[0])?.value ?? behind)
+    : home;
   if (page !== behind) setBehind(page);
-  // An open order belongs to the orders, or to the log when it was opened there.
-  const marked = opened && page !== "log" ? "orders" : page;
+  // An open order belongs to the orders, or to the list it was opened from.
+  const marked =
+    opened && page !== "log" && page !== "reports" && page !== "payments" ? "orders" : page;
   const [ordering, setOrdering] = useState(false);
   // Both panes fit from this width of the page itself, whatever the menu beside it takes.
   const [main, wide] = useWide(900);
@@ -268,8 +286,8 @@ function Board({ role, name }: { role: Role; name: string }) {
   const [logSearch, setLogSearch] = useState("");
   const client = useQueryClient();
   const goTo = (next: string) => {
+    top();
     window.location.hash = next;
-    window.scrollTo(0, 0);
   };
 
   // Back from an order, the keyboard and the list are where they were.
@@ -288,6 +306,10 @@ function Board({ role, name }: { role: Role; name: string }) {
     else if (last.current && last.current !== opened) start.current = opened;
     last.current = opened;
   }, [opened]);
+  // The reports are several pages in one, so the back button there has to find the place itself.
+  useEffect(() => {
+    if (page === "reports" || page === "payments" || page === "home") returnToPlace();
+  }, [page, hash]);
   const closeOrder = () => {
     if (panes || start.current === opened) window.location.hash = marked;
     // Going back in the history also brings back the place in the list.
@@ -615,7 +637,30 @@ function Board({ role, name }: { role: Role; name: string }) {
         )}
         {view("log", <OrderLogTab key={logSearch} role={role} search={logSearch} />)}
         {view("menu", <MenuTab role={role} />)}
-        {view("home", <DashboardTab />)}
+        {view(
+          "home",
+          reports.isPending && admin ? (
+            <LoadingSkeleton />
+          ) : reporting ? (
+            <Suspense fallback={<LoadingSkeleton />}>
+              <Overview orders={all} ops={ops} isOpen={isOpen} />
+            </Suspense>
+          ) : (
+            <DashboardTab />
+          ),
+        )}
+        {view(
+          "reports",
+          <Suspense fallback={<LoadingSkeleton />}>
+            <Reports />
+          </Suspense>,
+        )}
+        {view(
+          "payments",
+          <Suspense fallback={<LoadingSkeleton />}>
+            <Payments />
+          </Suspense>,
+        )}
         {view("customers", <CustomersTab />)}
         {view("employees", <EmployeesTab adding={adding} setAdding={setAdding} />)}
         {view(

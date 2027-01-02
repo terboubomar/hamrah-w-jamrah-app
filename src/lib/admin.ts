@@ -73,6 +73,8 @@ export type Sale = {
   payment_status: PaymentStatus;
   payment_id: string | null;
   paid_at: string;
+  /** When the customer took the order, or when it was rejected. */
+  closed_at?: string | null;
 };
 
 export const isToCar = (order: Pick<Sale, "note">) => Boolean(order.note?.startsWith(TO_CAR));
@@ -113,6 +115,10 @@ export const typeName = (order: Pick<Sale, "fulfilment" | "note">) =>
 /** An order to be paid at the branch becomes a sale when the customer collects it. */
 const isSale = (o: Pick<Sale, "status" | "payment_id">) => o.status !== "rejected" && !isOwed(o);
 
+/** When the money was taken. At the branch that is when the customer collects, maybe after 6:00 the next day. */
+const moneyAt = (o: Pick<Sale, "status" | "payment_id" | "paid_at" | "closed_at">) =>
+  (o.payment_id === AT_PICKUP && o.status === "collected" && o.closed_at) || o.paid_at;
+
 /** Totals of paid orders. Rejected ones are counted apart, whether or not their refund has finished. */
 export function summarise(orders: Sale[], days: number, now = Date.now()) {
   const sold = orders.filter(isSale);
@@ -135,7 +141,7 @@ export function summarise(orders: Sale[], days: number, now = Date.now()) {
     count: 0,
   }));
   for (const order of sold) {
-    const start = periodStart(1, Date.parse(order.paid_at)).toISOString();
+    const start = periodStart(1, Date.parse(moneyAt(order))).toISOString();
     const day = daily.find((d) => d.day === start);
     if (!day) continue;
     day.total += order.total;
@@ -163,7 +169,7 @@ export function summarise(orders: Sale[], days: number, now = Date.now()) {
 export function compare(orders: Sale[], days: number, now = Date.now()) {
   const start = periodStart(days, now).getTime();
   const within = (from: number, to: number) =>
-    orders.filter((o) => Date.parse(o.paid_at) >= from && Date.parse(o.paid_at) < to);
+    orders.filter((o) => Date.parse(moneyAt(o)) >= from && Date.parse(moneyAt(o)) < to);
   const { revenue, count, average, completed } = summarise(
     within(start - days * DAY, now - days * DAY),
     days,

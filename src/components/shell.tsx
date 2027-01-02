@@ -45,6 +45,7 @@ import {
   useNow,
   type Appearance,
 } from "@/hooks/use-panel";
+import { top } from "@/hooks/use-place";
 import { roleNames, type Role } from "@/lib/admin";
 import { ring } from "@/lib/alarm";
 import {
@@ -68,8 +69,6 @@ const Count = ({ count, className = "" }: { count: number; className?: string })
     {count}
   </span>
 );
-
-const top = () => window.scrollTo(0, 0);
 
 export function AdminShell({
   title,

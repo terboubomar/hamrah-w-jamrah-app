@@ -24,6 +24,9 @@ const server = vi.hoisted(() => ({
   /** The width of the page beside the menu. */
   width: 0,
   take: null as null | (() => void),
+  /** The database knows the reports. */
+  reports: false,
+  reportsAsked: 0,
 }));
 
 vi.mock("@/lib/alarm", () => ({ enableSound: async () => true, ring: vi.fn() }));
@@ -134,6 +137,13 @@ vi.mock("@/lib/cashier.functions", () => ({
       items: [{ item_id: "i1", name: item.name, quantity: 2, choices: [], total: 2200 }],
     };
   },
+}));
+vi.mock("@/lib/reports.functions", () => ({
+  reportsReadyFn: async () => {
+    server.reportsAsked++;
+    return server.reports;
+  },
+  overviewFn: async () => new Promise(() => {}),
 }));
 vi.mock("@/lib/admin.functions", () => ({
   fullMenuFn: async () => ({ categories, items: [item] }),
@@ -819,5 +829,31 @@ describe("the live link", () => {
     server.orders = [...server.orders, order("9", 1050)];
     act(() => server.link("SUBSCRIBED"));
     expect(await screen.findByText("عميل 1050")).toBeVisible();
+  });
+});
+
+describe("reports and payments", () => {
+  const links = () => screen.queryAllByRole("link", { name: /^(التقارير|المدفوعات)$/ });
+  beforeEach(() => {
+    server.reports = false;
+    server.reportsAsked = 0;
+  });
+
+  it("are for admins only", async () => {
+    server.reports = true;
+    for (const role of ["cashier", "agent"] as Role[]) {
+      const { unmount } = await open(role, "#payments");
+      expect(links()).toHaveLength(0);
+      unmount();
+    }
+    expect(server.reportsAsked).toBe(0);
+    await open("admin");
+    await waitFor(() => expect(links().length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("stay closed until the database knows them", async () => {
+    await open("admin", "#payments");
+    await waitFor(() => expect(server.reportsAsked).toBe(1));
+    expect(links()).toHaveLength(0);
   });
 });

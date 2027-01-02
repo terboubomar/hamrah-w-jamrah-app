@@ -99,7 +99,16 @@ function useMove(order: Movable) {
 }
 
 /** Asks for the money again. The server looks at the payment first, so it is never returned twice. */
-export function RetryRefund({ id, className }: { id: string; className?: string }) {
+export function RetryRefund({
+  id,
+  className,
+  done,
+}: {
+  id: string;
+  className?: string;
+  /** Whatever the answer was. */
+  done?: () => void;
+}) {
   const client = useQueryClient();
   const retry = useServerFn(retryRefundFn);
   const mutationKey = ["refund", id];
@@ -110,7 +119,12 @@ export function RetryRefund({ id, className }: { id: string; className?: string 
     onSuccess: ({ refunded }) =>
       refunded ? toast.success("أُعيد المبلغ للعميل.") : toast.error("لم يكتمل الاسترداد."),
     onError: () => saveFailed("لم يكتمل الاسترداد. حاول مرة أخرى."),
-    onSettled: () => client.invalidateQueries({ queryKey: ["orders"] }),
+    onSettled: () => {
+      done?.();
+      return Promise.all(
+        ["orders", "report"].map((key) => client.invalidateQueries({ queryKey: [key] })),
+      );
+    },
   });
   return (
     <Button

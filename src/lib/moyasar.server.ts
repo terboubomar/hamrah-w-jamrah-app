@@ -30,7 +30,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     body: body === undefined ? null : JSON.stringify(body),
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) throw new Error(`Moyasar ${path.split("/")[1]} failed: ${response.status}`);
+  if (!response.ok) throw new Error(`Moyasar ${path.split(/[/?]/)[1]} failed: ${response.status}`);
   return (await response.json()) as T;
 }
 
@@ -72,4 +72,86 @@ export async function refundInFull(paymentId: string): Promise<boolean> {
   const done = (p: Payment) => p.status === "refunded" && p.refunded >= p.amount;
   if (done(await call<Payment>(path))) return true;
   return done(await call<Payment>(`${path}/refund`, {}));
+}
+
+// Reading only, for the reconciliation. Fields and addresses as in docs.moyasar.com/api/payments/03-list-payments
+// and docs.moyasar.com/api/settlements. Card numbers, names and addresses of the payer are dropped here.
+
+type Page<K extends string, T> = Record<K, T[]> & { meta: { next_page: number | null } };
+type RawPayment = {
+  id: string;
+  status: string;
+  amount: number;
+  currency: string;
+  fee: number | null;
+  refunded: number | null;
+  refunded_at: string | null;
+  invoice_id: string | null;
+  created_at: string;
+  metadata: Record<string, string> | null;
+  source: { type?: string; company?: string } | null;
+};
+const range = (from: string, to: string, page: number) =>
+  new URLSearchParams({ "created[gt]": from, "created[lt]": to, page: String(page) });
+
+export async function listPayments(from: string, to: string, page: number) {
+  const found = await call<Page<"payments", RawPayment>>(`/payments?${range(from, to, page)}`);
+  return {
+    next: found.meta.next_page,
+    payments: found.payments.map((p) => ({
+      id: p.id,
+      status: p.status,
+      amount: p.amount,
+      currency: p.currency,
+      fee: p.fee,
+      refunded: p.refunded ?? 0,
+      refunded_at: p.refunded_at,
+      invoice_id: p.invoice_id,
+      order_ref: p.metadata?.["order_id"] ?? null,
+      method: p.source?.company ?? p.source?.type ?? null,
+      created_at: p.created_at,
+    })),
+  };
+}
+
+export type SettlementRow = {
+  id: string;
+  amount: number;
+  fee: number | null;
+  currency: string;
+  settlement_count: number;
+  created_at: string;
+};
+/** Null when this account or key may not read settlements. */
+export async function listSettlements(from: string, to: string, page: number) {
+  try {
+    const found = await call<Page<"settlements", SettlementRow>>(
+      `/settlements?${range(from, to, page)}`,
+    );
+    return { next: found.meta.next_page, settlements: found.settlements };
+  } catch (error) {
+    if (/ failed: (401|403|404)$/.test(String(error))) return null;
+    throw error;
+  }
+}
+
+type RawLine = {
+  payment_id: string | null;
+  type: string;
+  payment_amount: number | null;
+  amount: number;
+  fee: number | null;
+};
+export async function settlementLines(id: string) {
+  const lines: (RawLine & { line: number })[] = [];
+  // 40 lines a page. 50 pages is a settlement of 2,000 payments.
+  for (let page: number | null = 1; page && page <= 50;) {
+    const found: Page<"lines", RawLine> = await call(
+      `/settlements/${encodeURIComponent(id)}/lines?page=${page}`,
+    );
+    for (const { payment_id, type, payment_amount, amount, fee } of found.lines)
+      lines.push({ line: lines.length + 1, payment_id, type, payment_amount, amount, fee });
+    page = found.meta.next_page;
+  }
+  return lines;
 }

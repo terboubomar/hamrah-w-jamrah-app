@@ -181,7 +181,7 @@ function orderQuery(filter: OrderFilter) {
   let query = db
     .from("orders")
     .select(
-      "id, order_no, customer_name, customer_phone, fulfilment, note, items, total, status, payment_status, payment_id, paid_at",
+      "id, order_no, customer_name, customer_phone, fulfilment, note, items, total, status, payment_status, payment_id, paid_at, closed_at",
       { count: "exact" },
     )
     .neq("payment_status", "pending");
@@ -213,8 +213,10 @@ async function everyOrder(filter: OrderFilter) {
 
 const everything = { search: "", state: "all", type: "all" } as const;
 
+/** Until database/reports.sql is applied. After that the panel shows src/components/overview.tsx instead. */
 export async function loadDashboard(days: number) {
-  const orders = await everyOrder({ ...everything, days: days * 2 });
+  // One day more: an order that came in before 6:00 can be collected and paid after it.
+  const orders = await everyOrder({ ...everything, days: days * 2 + 1 });
   return { ...compare(orders, days), testMode: isTestMode() };
 }
 

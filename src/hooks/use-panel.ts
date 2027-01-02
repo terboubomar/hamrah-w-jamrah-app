@@ -1,5 +1,17 @@
-import { onlineManager } from "@tanstack/react-query";
-import { useCallback, useEffect, useInsertionEffect, useState, useSyncExternalStore } from "react";
+import {
+  onlineManager,
+  useMutation,
+  useQueryClient,
+  type UseMutationOptions,
+} from "@tanstack/react-query";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useInsertionEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { toast } from "sonner";
 
 import { store, stored } from "@/lib/storage";
@@ -150,4 +162,17 @@ export function useWide(least: number) {
     [least],
   );
   return [ref, wide] as const;
+}
+
+/** A change that must go out once: a second press before the answer does nothing. */
+export function useSaveOnce<V>(options: UseMutationOptions<unknown, Error, V>) {
+  const key = ["save-once", useId()];
+  const client = useQueryClient();
+  const save = useMutation({ ...options, mutationKey: key });
+  return {
+    ...save,
+    mutate: (value: V) => {
+      if (!client.isMutating({ mutationKey: key })) save.mutate(value);
+    },
+  };
 }

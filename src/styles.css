@@ -294,4 +294,27 @@
     font-size: 0.875rem;
     line-height: 1.5;
   }
+
+  /* A report prints on A4 with its own headings again on every page. "Save as PDF" keeps the font. */
+  @page report {
+    size: A4 landscape;
+    margin: 14mm 12mm 16mm;
+    @bottom-center {
+      content: counter(page) " / " counter(pages);
+      font-size: 9pt;
+    }
+  }
+  body:has(> [data-report]) > :not([data-report]) {
+    display: none;
+  }
+  :root:has([data-report]),
+  body:has(> [data-report]) {
+    background: white;
+  }
+  [data-report] {
+    page: report;
+    color: black;
+    font-size: 9pt;
+    line-height: 1.5;
+  }
 }
